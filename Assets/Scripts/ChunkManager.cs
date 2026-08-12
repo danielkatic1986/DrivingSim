@@ -8,6 +8,9 @@ public class ChunkManager : MonoBehaviour
     public int chunkSize = 20;  // MORA biti isto kao xSize i zSize
     public int viewDistance = 2;    // Koliko chunkova oko igrača
 
+    [Tooltip("Opcionalno - ako je postavljen, pločice unutar chunka se odluče (i spawnaju) čim se chunk stvori, umjesto da čekaju WFCTileGenerator-ov vlastiti frontier. chunkSize mora biti cjelobrojni višekratnik tileSize.")]
+    public WFCTileGenerator wfcGenerator;
+
     // popis koordinata koje smo već napravili, ključ je koordinata, vrijednost chunk
     // služi da ne stvaramo isti chunk dvaput
     Dictionary<Vector2Int, TerrainGenerator> chunks = new Dictionary<Vector2Int, TerrainGenerator>();
@@ -67,6 +70,17 @@ public class ChunkManager : MonoBehaviour
     void CreateChunk(Vector2Int coord)
     {
         Vector3 worldPos = new Vector3(coord.x * chunkSize, 0f, coord.y * chunkSize);
+
+        if (wfcGenerator != null)
+        {
+            int tilesPerSide = Mathf.RoundToInt(chunkSize / wfcGenerator.tileSize);
+            Vector2Int tileMin = new Vector2Int(
+                Mathf.FloorToInt(worldPos.x / wfcGenerator.tileSize),
+                Mathf.FloorToInt(worldPos.z / wfcGenerator.tileSize));
+            Vector2Int tileMax = tileMin + new Vector2Int(tilesPerSide - 1, tilesPerSide - 1);
+            wfcGenerator.ResolveArea(tileMin, tileMax);
+        }
+
         TerrainGenerator chunk = Instantiate(chunkPrefab, worldPos, Quaternion.identity, transform);
         chunk.xSize = chunkSize;
         chunk.zSize = chunkSize;

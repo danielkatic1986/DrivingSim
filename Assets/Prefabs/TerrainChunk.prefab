@@ -105,7 +105,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::TerrainGenerator
   xSize: 20
   zSize: 20
-  noiseScale: 0.1
+  noiseScale: 0.015
   heightMultiplier: 3
   waterLevel: 1
   seed: 0
