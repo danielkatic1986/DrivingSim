@@ -14,19 +14,19 @@ OcclusionCullingSettings:
 RenderSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 10
-  m_Fog: 0
-  m_FogColor: {r: 0.5, g: 0.5, b: 0.5, a: 1}
-  m_FogMode: 3
+  m_Fog: 1
+  m_FogColor: {r: 0.75, g: 0.8, b: 0.85, a: 1}
+  m_FogMode: 1
   m_FogDensity: 0.01
-  m_LinearFogStart: 0
-  m_LinearFogEnd: 300
+  m_LinearFogStart: 60
+  m_LinearFogEnd: 150
   m_AmbientSkyColor: {r: 0.212, g: 0.227, b: 0.259, a: 1}
   m_AmbientEquatorColor: {r: 0.114, g: 0.125, b: 0.133, a: 1}
   m_AmbientGroundColor: {r: 0.047, g: 0.043, b: 0.035, a: 1}
   m_AmbientIntensity: 1
   m_AmbientMode: 0
   m_SubtractiveShadowColor: {r: 0.42, g: 0.478, b: 0.627, a: 1}
-  m_SkyboxMaterial: {fileID: 10304, guid: 0000000000000000f000000000000000, type: 0}
+  m_SkyboxMaterial: {fileID: 2100000, guid: 84c7afff5d12282d3a84f4a516247c51, type: 2}
   m_HaloStrength: 0.5
   m_FlareStrength: 1
   m_FlareFadeSpeed: 3
@@ -447,9 +447,9 @@ MonoBehaviour:
   tileSet: {fileID: 11400000, guid: 7eb297e3eec6defb09e138866f400be7, type: 2}
   viewer: {fileID: 330585546}
   tileSize: 10
-  viewDistance: 3
+  viewDistance: 15
   seed: 0
-  collapsesPerFrame: 4
+  collapsesPerFrame: 10
   spawnCoord: {x: 0, y: 0}
   terrainSource: {fileID: 1002543468699628216, guid: 2853a67f8d372f482bbb11e1f9891bdb, type: 3}
 --- !u!1 &832575517
@@ -582,7 +582,7 @@ MonoBehaviour:
   chunkPrefab: {fileID: 1002543468699628216, guid: 2853a67f8d372f482bbb11e1f9891bdb, type: 3}
   viewer: {fileID: 330585546}
   chunkSize: 20
-  viewDistance: 2
+  viewDistance: 6
   wfcGenerator: {fileID: 742567333}
 --- !u!1 &1939660232
 GameObject:

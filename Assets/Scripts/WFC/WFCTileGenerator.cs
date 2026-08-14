@@ -40,9 +40,9 @@ public class WFCTileGenerator : MonoBehaviour
             solver.ForceCollapse(spawnCoord, roadVariant);
             SpawnIfCollapsed(spawnCoord);
         }
-        var (spawnHeight, _) = ComputeTilePlane(spawnCoord);
+        var (h00, h10, h01, h11) = SampleCorners(spawnCoord);
         Vector3 spawnCenter = CoordToWorldCenter(spawnCoord);
-        spawnCenter.y = spawnHeight;
+        spawnCenter.y = (h00 + h10 + h01 + h11) * 0.25f;
         SpawnPoint = spawnCenter;
     }
 
@@ -90,18 +90,26 @@ public class WFCTileGenerator : MonoBehaviour
 
     void Spawn(Vector2Int coord, TileVariant variant)
     {
-        var (height, normal) = ComputeTilePlane(coord);
+        var (h00, h10, h01, h11) = SampleCorners(coord);
 
         Vector3 pos = CoordToWorldCenter(coord);
-        pos.y = height;
+        pos.y = 0f; // visina se peče izravno u mesh vrhove (TileVisual), transform nosi samo XZ.
 
-        // Prvo yaw iz WFC rotacije (određuje smjer ceste/socketa), zatim projekcija tog smjera
-        // na nagnutu ravninu - tako pločica i dalje "gleda" ispravno, samo nagnuta uz brdo.
-        Vector3 yawForward = Quaternion.Euler(0f, variant.rotationSteps * 90f, 0f) * Vector3.forward;
-        Vector3 tiltedForward = Vector3.ProjectOnPlane(yawForward, normal).normalized;
-        Quaternion rot = Quaternion.LookRotation(tiltedForward, normal);
+        // Objekt se više ne rotira - TileVisual gradi geometriju izravno u konačnim, već
+        // rotiranim svjetskim smjerovima (iz variant.sockets), pa je rezultat identičan
+        // bilo kojoj rotaciji bez rizika dvostruke rotacije/pogrešnog poravnanja.
+        GameObject go = Instantiate(variant.asset.prefab.gameObject, pos, Quaternion.identity, transform);
 
-        GameObject go = Instantiate(variant.asset.prefab.gameObject, pos, rot, transform);
+        var visual = go.GetComponent<TileVisual>();
+        if (visual != null)
+        {
+            bool north = variant.Get(Direction.North) == Socket.Cesta;
+            bool east = variant.Get(Direction.East) == Socket.Cesta;
+            bool south = variant.Get(Direction.South) == Socket.Cesta;
+            bool west = variant.Get(Direction.West) == Socket.Cesta;
+            visual.Build(h00, h10, h01, h11, tileSize, north, east, south, west);
+        }
+
         spawned.Add(coord, go);
     }
 
@@ -110,23 +118,16 @@ public class WFCTileGenerator : MonoBehaviour
         ? TerrainGenerator.SampleHeight(worldX, worldZ, terrainSource.seed, terrainSource.noiseScale, terrainSource.heightMultiplier)
         : 0f;
 
-    // Uzorkuje isti kutove kao TerrainGenerator.BilinearGridHeight (heightGridSize == tileSize),
-    // pa se ravnina pločice matematički poklapa s terenom I sa susjednom pločicom na dijeljenom rubu -
-    // ravnina kroz dvije dijeljene kutne točke je jednoznačna, bez obzira na nagib s druge strane.
-    (float height, Vector3 normal) ComputeTilePlane(Vector2Int coord)
+    // Uzorkuje ista 4 ugla pločice koje TerrainGenerator.BilinearGridHeight koristi za tu istu
+    // ćeliju (heightGridSize == tileSize) - TileVisual ih bilinearno interpolira po svakom vrhu
+    // mesha, pa je svaki dijeljeni rub matematički identičan i terenu i susjednoj pločici.
+    (float h00, float h10, float h01, float h11) SampleCorners(Vector2Int coord)
     {
         float h00 = SampleTerrainHeight(coord.x * tileSize, coord.y * tileSize);             // SW
         float h10 = SampleTerrainHeight((coord.x + 1) * tileSize, coord.y * tileSize);       // SE
         float h01 = SampleTerrainHeight(coord.x * tileSize, (coord.y + 1) * tileSize);       // NW
         float h11 = SampleTerrainHeight((coord.x + 1) * tileSize, (coord.y + 1) * tileSize); // NE
-
-        float height = (h00 + h10 + h01 + h11) * 0.25f;
-
-        float dHdX = ((h10 - h00) + (h11 - h01)) * 0.5f / tileSize;
-        float dHdZ = ((h01 - h00) + (h11 - h10)) * 0.5f / tileSize;
-        Vector3 normal = new Vector3(-dHdX, 1f, -dHdZ).normalized;
-
-        return (height, normal);
+        return (h00, h10, h01, h11);
     }
 
     void DespawnFar(Vector2Int center)
