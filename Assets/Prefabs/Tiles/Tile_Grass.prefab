@@ -43,7 +43,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: b618b3999292e84578f635530f451ad1, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TileData
   north: 0
   east: 0
@@ -61,14 +61,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 46c1a67e500b48c9af4fe7d8b5374e2d, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TileVisual
   groundMaterial: {fileID: 2100000, guid: 768a12e1e776fd943a3646cbee6ecf01, type: 2}
-  roadMaterial: {fileID: 2100000, guid: cf805e9f8e634f042b26e728f90171d4, type: 2}
-  lineMaterial: {fileID: 2100000, guid: da3bd93d087e47538f1bf63839807bbe, type: 2}
-  roadWidth: 6
-  lineWidth: 0.25
-  curveSegments: 16
-  groundLift: 0.05
-  roadLift: 0.1
-  lineLift: 0.03
+  groundLift: 0.03

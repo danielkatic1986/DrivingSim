@@ -106,7 +106,7 @@ MonoBehaviour:
   xSize: 20
   zSize: 20
   noiseScale: 0.015
-  heightMultiplier: 3
+  heightMultiplier: 0
   waterLevel: 1
   seed: 0
   offset: {x: 0, y: 0}

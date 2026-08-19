@@ -75,8 +75,11 @@ public class TerrainGenerator : MonoBehaviour
             To je kao da kažemo da naš svijet počinje negdje daleko u polju,
             pa različiti seedovi daju posve različite krajolike.
         */
-        float seedOffsetX = prng.Next(-100000, 100000);
-        float seedOffsetZ = prng.Next(-100000, 100000);
+        // Manji raspon (±1000, ne ±100000) - Mathf.PerlinNoise gubi preciznost i zna vratiti divlje
+        // vrijednosti (mini "planine") kad su ulazne koordinate prevelike, a ovo je i dalje dovoljno
+        // da različiti seedovi daju vidljivo drugačiji krajolik.
+        float seedOffsetX = prng.Next(-1000, 1000);
+        float seedOffsetZ = prng.Next(-1000, 1000);
 
         for(int z=0; z<=zSize; z++)
         {
@@ -152,8 +155,11 @@ public class TerrainGenerator : MonoBehaviour
     public static float SampleHeight(float worldX, float worldZ, int seed, float noiseScale, float heightMultiplier)
     {
         System.Random prng = new System.Random(seed);
-        float seedOffsetX = prng.Next(-100000, 100000);
-        float seedOffsetZ = prng.Next(-100000, 100000);
+        // Manji raspon (±1000, ne ±100000) - Mathf.PerlinNoise gubi preciznost i zna vratiti divlje
+        // vrijednosti (mini "planine") kad su ulazne koordinate prevelike, a ovo je i dalje dovoljno
+        // da različiti seedovi daju vidljivo drugačiji krajolik.
+        float seedOffsetX = prng.Next(-1000, 1000);
+        float seedOffsetZ = prng.Next(-1000, 1000);
         float sampleX = (worldX + seedOffsetX) * noiseScale;
         float sampleZ = (worldZ + seedOffsetZ) * noiseScale;
         return Mathf.PerlinNoise(sampleX, sampleZ) * heightMultiplier;

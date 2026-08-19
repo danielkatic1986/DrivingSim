@@ -17,7 +17,7 @@ public class WFCTileGenerator : MonoBehaviour
     [Tooltip("Koordinata pločice koja se prisilno postavlja na cestu - tu igrač spawna.")]
     public Vector2Int spawnCoord = Vector2Int.zero;
 
-    [Tooltip("TerrainChunk prefab (ili bilo koji TerrainGenerator) - čita se samo seed/noiseScale/heightMultiplier, da pločice znaju na kojoj visini terena stoje.")]
+    [Tooltip("TerrainChunk prefab (ili bilo koji TerrainGenerator) - čita se samo seed/noiseScale/heightMultiplier, da trava zna na kojoj visini terena stoji.")]
     public TerrainGenerator terrainSource;
 
     // Svjetska pozicija centra spawn pločice (y = visina terena tamo, vozač dodaje eyeHeight).
@@ -40,9 +40,8 @@ public class WFCTileGenerator : MonoBehaviour
             solver.ForceCollapse(spawnCoord, roadVariant);
             SpawnIfCollapsed(spawnCoord);
         }
-        var (h00, h10, h01, h11) = SampleCorners(spawnCoord);
         Vector3 spawnCenter = CoordToWorldCenter(spawnCoord);
-        spawnCenter.y = (h00 + h10 + h01 + h11) * 0.25f;
+        spawnCenter.y = SampleTerrainHeight(spawnCenter.x, spawnCenter.z);
         SpawnPoint = spawnCenter;
     }
 
@@ -85,31 +84,29 @@ public class WFCTileGenerator : MonoBehaviour
     {
         var cell = solver.GetCell(coord);
         if (cell != null && cell.Collapsed && !spawned.ContainsKey(coord))
-            Spawn(coord, cell.Result);
+            BuildTile(coord, cell.Result);
     }
 
-    void Spawn(Vector2Int coord, TileVariant variant)
+    void BuildTile(Vector2Int coord, TileVariant variant)
     {
-        var (h00, h10, h01, h11) = SampleCorners(coord);
-
         Vector3 pos = CoordToWorldCenter(coord);
-        pos.y = 0f; // visina se peče izravno u mesh vrhove (TileVisual), transform nosi samo XZ.
+        var prefab = variant.asset.prefab;
 
-        // Objekt se više ne rotira - TileVisual gradi geometriju izravno u konačnim, već
-        // rotiranim svjetskim smjerovima (iz variant.sockets), pa je rezultat identičan
-        // bilo kojoj rotaciji bez rizika dvostruke rotacije/pogrešnog poravnanja.
-        GameObject go = Instantiate(variant.asset.prefab.gameObject, pos, Quaternion.identity, transform);
-
-        var visual = go.GetComponent<TileVisual>();
+        var visual = prefab.GetComponent<TileVisual>();
         if (visual != null)
         {
-            bool north = variant.Get(Direction.North) == Socket.Cesta;
-            bool east = variant.Get(Direction.East) == Socket.Cesta;
-            bool south = variant.Get(Direction.South) == Socket.Cesta;
-            bool west = variant.Get(Direction.West) == Socket.Cesta;
-            visual.Build(h00, h10, h01, h11, tileSize, north, east, south, west);
+            // Trava - proceduralni mesh koji bilinearno prati teren ispod (vidi TileVisual).
+            GameObject goVisual = Instantiate(prefab.gameObject, new Vector3(pos.x, 0f, pos.z), Quaternion.identity, transform);
+            var (h00, h10, h01, h11) = SampleCorners(coord);
+            goVisual.GetComponent<TileVisual>().Build(h00, h10, h01, h11, tileSize);
+            spawned.Add(coord, goVisual);
+            return;
         }
 
+        // Kruti autorski prefab (cesta/raskrižje/T/slijepa ulica/zavoj) - fiksni mesh na ravnom Y=0,
+        // pa se MORA stvarno rotirati oko Y da odgovara solverovoj rotiranoj varijanti sockets-a.
+        Quaternion rot = Quaternion.Euler(0f, variant.rotationSteps * 90f, 0f);
+        GameObject go = Instantiate(prefab.gameObject, new Vector3(pos.x, 0f, pos.z), rot, transform);
         spawned.Add(coord, go);
     }
 
@@ -119,14 +116,14 @@ public class WFCTileGenerator : MonoBehaviour
         : 0f;
 
     // Uzorkuje ista 4 ugla pločice koje TerrainGenerator.BilinearGridHeight koristi za tu istu
-    // ćeliju (heightGridSize == tileSize) - TileVisual ih bilinearno interpolira po svakom vrhu
-    // mesha, pa je svaki dijeljeni rub matematički identičan i terenu i susjednoj pločici.
+    // ćeliju (heightGridSize == tileSize) - koristi ih samo trava (TileVisual), da joj se rub
+    // matematički poklopi s terenom i susjednim pločicama.
     (float h00, float h10, float h01, float h11) SampleCorners(Vector2Int coord)
     {
-        float h00 = SampleTerrainHeight(coord.x * tileSize, coord.y * tileSize);             // SW
-        float h10 = SampleTerrainHeight((coord.x + 1) * tileSize, coord.y * tileSize);       // SE
-        float h01 = SampleTerrainHeight(coord.x * tileSize, (coord.y + 1) * tileSize);       // NW
-        float h11 = SampleTerrainHeight((coord.x + 1) * tileSize, (coord.y + 1) * tileSize); // NE
+        float h00 = SampleTerrainHeight(coord.x * tileSize, coord.y * tileSize);
+        float h10 = SampleTerrainHeight((coord.x + 1) * tileSize, coord.y * tileSize);
+        float h01 = SampleTerrainHeight(coord.x * tileSize, (coord.y + 1) * tileSize);
+        float h11 = SampleTerrainHeight((coord.x + 1) * tileSize, (coord.y + 1) * tileSize);
         return (h00, h10, h01, h11);
     }
 
