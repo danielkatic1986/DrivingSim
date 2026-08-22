@@ -1,0 +1,75 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+// Vozač auta: čita tipke (W/S/A/D) i tjera 4 WheelCollidera.
+// Pogon na stražnjim, skretanje na prednjim kotačima. Fizika ide u FixedUpdate.
+[RequireComponent(typeof(Rigidbody))]
+public class CarController : MonoBehaviour
+{
+    [Header("Kotači")]
+    public WheelCollider frontLeft;
+    public WheelCollider frontRight;
+    public WheelCollider rearLeft;
+    public WheelCollider rearRight;
+
+    [Header("Vožnja")]
+    [Tooltip("Maksimalni okretni moment motora (Nm) po pogonskom kotaču.")]
+    public float motorTorque = 2500f;
+    [Tooltip("Maksimalna sila kočnice (Nm) po kotaču.")]
+    public float brakeTorque = 2500f;
+    [Tooltip("Maksimalni kut skretanja prednjih kotača (stupnjevi).")]
+    public float maxSteerAngle = 45f;
+    [Tooltip("Brzina glađenja skretanja (stupnjevi/s). Veće = brži odziv volana.")]
+    public float steerSpeed = 130f;
+
+    [Header("Stabilnost")]
+    [Tooltip("Koliko se spušta težište ispod roota (m) - protiv prevrtanja.")]
+    public float centerOfMassDrop = 0.8f;
+
+    [Header("Spawn")]
+    [Tooltip("Ako je postavljen, auto se na Start spawna na njegov SpawnPoint (garantirana cesta).")]
+    public WFCTileGenerator wfcGenerator;
+    [Tooltip("Visina iznad ceste na koju se auto spusti pri spawnu (m) - kotači padnu dolje.")]
+    public float spawnRideHeight = 1.0f;
+
+    Rigidbody rb;
+    float currentSteerAngle;
+
+    void Start()
+    {
+        rb = GetComponent<Rigidbody>();
+        rb.centerOfMass += Vector3.down * centerOfMassDrop;
+
+        if (wfcGenerator != null)
+        {
+            Vector3 p = wfcGenerator.SpawnPoint;
+            transform.position = new Vector3(p.x, p.y + spawnRideHeight, p.z);
+            transform.rotation = Quaternion.identity; // gleda niz cestu (+Z)
+        }
+    }
+
+    void FixedUpdate()
+    {
+        var kb = Keyboard.current;
+        if (kb == null) return;
+
+        float throttle = (kb.wKey.isPressed ? 1f : 0f) - (kb.sKey.isPressed ? 1f : 0f);
+        float steer = (kb.dKey.isPressed ? 1f : 0f) - (kb.aKey.isPressed ? 1f : 0f);
+
+        // Pogon: stražnji kotači. Kad nema gasa - blago kočenje (usporavanje).
+        float motor = throttle * motorTorque;
+        float brake = Mathf.Approximately(throttle, 0f) ? brakeTorque * 0.1f : 0f;
+
+        rearLeft.motorTorque = motor;
+        rearRight.motorTorque = motor;
+
+        foreach (var w in new[] { frontLeft, frontRight, rearLeft, rearRight })
+            w.brakeTorque = brake;
+
+        // Skretanje: prednji kotači, glatko lerpano prema ciljanom kutu.
+        float targetAngle = steer * maxSteerAngle;
+        currentSteerAngle = Mathf.MoveTowards(currentSteerAngle, targetAngle, steerSpeed * Time.fixedDeltaTime);
+        frontLeft.steerAngle = currentSteerAngle;
+        frontRight.steerAngle = currentSteerAngle;
+    }
+}
