@@ -25,13 +25,13 @@ public static class RoadCurveMeshBuilder
         if (!AssetDatabase.IsValidFolder(MeshFolder))
             AssetDatabase.CreateFolder("Assets/Prefabs/Tiles", "Meshes");
 
-        // Visine usklađene s Road/Line komadima na Straight/Ramp/Cross/T/DeadEnd - svi dijele isti
-        // 0.05 bazni "groundLift" koji Tile_Grass (TileVisual) već koristi da izbjegne z-fighting s
-        // kontinuiranim terenom ispod, plus tanak sloj iznad tla bez "rubnjaka" efekta.
+        // Visine usklađene sa svim ostalim pločicama (Straight/Ramp/Cross/T/DeadEnd): Ground=0
+        // (isto kao Tile_Grass/TileVisual - sve počinje na Y=0, teren ispod je namjerno malo
+        // niže da izbjegne z-fighting), Road=0.02, Line=0.05 - identično posvuda.
         Mesh roadMesh = LoadOrCreateMesh(MeshFolder + "/Curve_Road.asset");
-        FillArcMesh(roadMesh, roadWidth, 0.17f);
+        FillArcMesh(roadMesh, roadWidth, 0.02f);
         Mesh lineMesh = LoadOrCreateMesh(MeshFolder + "/Curve_Line.asset");
-        FillArcMesh(lineMesh, lineWidth, 0.19f);
+        FillArcMesh(lineMesh, lineWidth, 0.05f);
 
         var roadMat = AssetDatabase.LoadAssetAtPath<Material>(RoadMatPath);
         var lineMat = AssetDatabase.LoadAssetAtPath<Material>(LineMatPath);
@@ -51,8 +51,8 @@ public static class RoadCurveMeshBuilder
                 toRemove.Add(child.gameObject);
         foreach (var go in toRemove) Object.DestroyImmediate(go);
 
-        MakePiece(root.transform, "Road", roadMesh, roadMat);
-        MakePiece(root.transform, "Line", lineMesh, lineMat);
+        MakePiece(root.transform, "Road_NE", roadMesh, roadMat);
+        MakePiece(root.transform, "Line_NE", lineMesh, lineMat);
 
         PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
         PrefabUtility.UnloadPrefabContents(root);
