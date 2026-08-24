@@ -6,6 +6,9 @@ using UnityEngine.InputSystem;
 [RequireComponent(typeof(Rigidbody))]
 public class CarController : MonoBehaviour
 {
+    [Tooltip("Ako je isključeno, auto ignorira tipke (za meni/hero pozadinu). Spawn i dalje radi.")]
+    public bool acceptInput = true;
+
     [Header("Kotači")]
     public WheelCollider frontLeft;
     public WheelCollider frontRight;
@@ -50,6 +53,8 @@ public class CarController : MonoBehaviour
 
     void FixedUpdate()
     {
+        if (!acceptInput) return;
+
         var kb = Keyboard.current;
         if (kb == null) return;
 
