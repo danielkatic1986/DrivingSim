@@ -2,20 +2,23 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // Čista rješavačka logika (bez Unity scene) - collapse + propagate nad beskonačnom Vector2Int mrežom.
-// Ne radi backtracking: ako neka ćelija dođe do kontradikcije (prazna domena), ostaje neriješena
-// i preskače se pri spawnanju. To je namjerno - izbjegavanje kontradikcija je posao tileseta
-// (npr. Tile_Grass kao "safe" filler), ne solvera.
+// Ne radi backtracking: ako neka ćelija dođe do kontradikcije (prazna domena), odmah se prisilno
+// kolabira na "fallback" (Tile_Grass) - jer trava ima "Trava" socket na sve 4 strane, pa je uvijek
+// valjan (iako možda vizualno ne spaja cestu koja ju je tražila) izbor koji jamči da svaka ćelija
+// dobije neki mesh. Bez ovoga bi kontradicirana ćelija ostala zauvijek prazna - rupa u tlu.
 public class WFCSolver
 {
     static readonly Direction[] AllDirections = { Direction.North, Direction.East, Direction.South, Direction.West };
 
     readonly List<TileVariant> allVariants;
+    readonly TileVariant fallback;
     readonly System.Random rng;
     readonly Dictionary<Vector2Int, WFCCell> cells = new Dictionary<Vector2Int, WFCCell>();
 
-    public WFCSolver(List<TileVariant> allVariants, int seed)
+    public WFCSolver(List<TileVariant> allVariants, int seed, TileVariant fallback)
     {
         this.allVariants = allVariants;
+        this.fallback = fallback;
         rng = new System.Random(seed);
     }
 
@@ -34,7 +37,14 @@ public class WFCSolver
             var neighborCoord = coord + SocketUtility.ToGridOffset(dir);
             if (!cells.TryGetValue(neighborCoord, out var neighbor) || !neighbor.Collapsed) continue;
             Socket required = neighbor.Result.Get(SocketUtility.Opposite(dir));
-            cell.domain.RemoveAll(v => v.Get(dir) != required);
+            var neighborAsset = neighbor.Result.asset;
+            cell.domain.RemoveAll(v => v.Get(dir) != required || (neighborAsset.preventAdjacentSelf && v.asset == neighborAsset));
+        }
+
+        if (cell.domain.Count == 0)
+        {
+            Debug.LogWarning($"WFC kontradikcija na {coord} - vraćam se na travu.");
+            cell.domain = new List<TileVariant> { fallback };
         }
 
         return cell;
@@ -99,17 +109,21 @@ public class WFCSolver
                 if (neighbor.Collapsed) continue;
 
                 var allowed = new HashSet<Socket>();
+                var forbiddenAssets = new HashSet<TileAsset>();
                 foreach (var variant in cell.domain)
+                {
                     allowed.Add(variant.Get(dir));
+                    if (variant.asset.preventAdjacentSelf) forbiddenAssets.Add(variant.asset);
+                }
 
                 Direction opposite = SocketUtility.Opposite(dir);
                 int before = neighbor.domain.Count;
-                neighbor.domain.RemoveAll(v => !allowed.Contains(v.Get(opposite)));
+                neighbor.domain.RemoveAll(v => !allowed.Contains(v.Get(opposite)) || forbiddenAssets.Contains(v.asset));
 
                 if (neighbor.domain.Count == 0)
                 {
-                    Debug.LogWarning($"WFC kontradikcija na {neighborCoord} - ćelija ostaje neriješena.");
-                    continue;
+                    Debug.LogWarning($"WFC kontradikcija na {neighborCoord} - vraćam se na travu.");
+                    neighbor.domain = new List<TileVariant> { fallback };
                 }
                 if (neighbor.domain.Count != before)
                     queue.Enqueue(neighborCoord);

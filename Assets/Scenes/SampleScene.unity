@@ -308,7 +308,7 @@ Light:
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 10, y: 10}
   m_Shadows:
-    m_Type: 2
+    m_Type: 0
     m_Resolution: -1
     m_CustomResolution: -1
     m_Strength: 1
@@ -426,7 +426,7 @@ Transform:
   m_GameObject: {fileID: 742567331}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 1.29856, y: 33.26691, z: 203.6881}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -451,7 +451,6 @@ MonoBehaviour:
   seed: 0
   collapsesPerFrame: 10
   spawnCoord: {x: 0, y: 0}
-  terrainSource: {fileID: 1002543468699628216, guid: 2853a67f8d372f482bbb11e1f9891bdb, type: 3}
 --- !u!1 &832575517
 GameObject:
   m_ObjectHideFlags: 0
