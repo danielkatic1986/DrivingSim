@@ -754,6 +754,10 @@ PrefabInstance:
       value: Car
       objectReference: {fileID: 0}
     - target: {fileID: 9161795629242567092, guid: 76d5c7210ef3b466db3bcd8784ea783d, type: 3}
+      propertyPath: brakeTorque
+      value: 5000
+      objectReference: {fileID: 0}
+    - target: {fileID: 9161795629242567092, guid: 76d5c7210ef3b466db3bcd8784ea783d, type: 3}
       propertyPath: wfcGenerator
       value: 
       objectReference: {fileID: 742567333}
