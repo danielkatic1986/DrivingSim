@@ -6,6 +6,9 @@ using UnityEngine.InputSystem;
 [RequireComponent(typeof(Rigidbody))]
 public class CarController : MonoBehaviour
 {
+    [Tooltip("Ako je isključeno, auto ignorira tipke (za meni/hero pozadinu). Spawn i dalje radi.")]
+    public bool acceptInput = true;
+
     [Header("Kotači")]
     public WheelCollider frontLeft;
     public WheelCollider frontRight;
@@ -50,15 +53,26 @@ public class CarController : MonoBehaviour
 
     void FixedUpdate()
     {
+        if (!acceptInput) return;
+
         var kb = Keyboard.current;
         if (kb == null) return;
 
-        float throttle = (kb.wKey.isPressed ? 1f : 0f) - (kb.sKey.isPressed ? 1f : 0f);
+        bool gas = kb.wKey.isPressed;         // W = naprijed
+        bool reverse = kb.sKey.isPressed;     // S = rikverc
+        bool brakeKey = kb.spaceKey.isPressed; // Space = kočnica
         float steer = (kb.dKey.isPressed ? 1f : 0f) - (kb.aKey.isPressed ? 1f : 0f);
 
-        // Pogon: stražnji kotači. Kad nema gasa - blago kočenje (usporavanje).
-        float motor = throttle * motorTorque;
-        float brake = Mathf.Approximately(throttle, 0f) ? brakeTorque * 0.1f : 0f;
+        // Pogon/kočenje. Space koči (prioritet), inače W naprijed / S rikverc.
+        float motor = 0f, brake = 0f;
+        if (brakeKey)
+            brake = brakeTorque;                           // Space -> puna kočnica
+        else if (gas)
+            motor = motorTorque;
+        else if (reverse)
+            motor = -motorTorque;
+        else
+            brake = brakeTorque * 0.1f;                    // otpuštene tipke -> blago usporavanje
 
         rearLeft.motorTorque = motor;
         rearRight.motorTorque = motor;
