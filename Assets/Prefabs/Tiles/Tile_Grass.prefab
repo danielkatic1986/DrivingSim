@@ -65,3 +65,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::TileVisual
   groundMaterial: {fileID: 2100000, guid: 768a12e1e776fd943a3646cbee6ecf01, type: 2}
   groundLift: 0
+  treePrefabs:
+  - {fileID: 8934663408817415381, guid: 0e4df4580952aab5ebfe7e495ff1d3b1, type: 3}
+  - {fileID: 3392995057969524965, guid: 960c348bc9c813eaa8de6158779291bf, type: 3}
+  treeChance: 0.35
+  minTreesPerTile: 1
+  maxTreesPerTile: 2
+  treeEdgeMargin: 2.5
