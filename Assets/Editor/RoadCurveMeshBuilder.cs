@@ -14,9 +14,10 @@ public static class RoadCurveMeshBuilder
     const string RoadMatPath = "Assets/Materials/Tile_RoadMat.mat";
     const string LineMatPath = "Assets/Materials/Tile_RoadLineMat.mat";
 
-    const float half = 5f;
-    const float roadWidth = 4f;
+    const float half = 10f; // pola nove veličine pločice (20m), usklađeno s tileSize u WFCTileGenerator/ChunkManager
+    const float roadWidth = 6f; // realan gradski dvosmjerni profil (~3m po traci), usklađeno sa svim ostalim cestama
     const float lineWidth = 0.3f;
+    const float sidewalkWidth = SidewalkBuilder.SidewalkWidth;
     const int segments = 16;
 
     [MenuItem("Tools/WFC/Rebuild Curve Road Mesh")]
@@ -35,6 +36,8 @@ public static class RoadCurveMeshBuilder
 
         var roadMat = AssetDatabase.LoadAssetAtPath<Material>(RoadMatPath);
         var lineMat = AssetDatabase.LoadAssetAtPath<Material>(LineMatPath);
+        var sidewalkMat = SidewalkBuilder.GetOrCreateMaterial();
+        var cube = SidewalkBuilder.GetCubeMesh();
         if (roadMat == null || lineMat == null)
         {
             Debug.LogError("RoadCurveMeshBuilder: nije pronađen Tile_RoadMat ili Tile_RoadLineMat - provjeri putanje.");
@@ -47,19 +50,29 @@ public static class RoadCurveMeshBuilder
         // ovog alata (obično imenovan samo "Road"/"Line") - da se pri ponovnom pokretanju ne nagomilaju duplikati.
         var toRemove = new List<GameObject>();
         foreach (Transform child in root.transform)
-            if (child.name == "Road" || child.name == "Line" || child.name.StartsWith("Road_") || child.name.StartsWith("Line_"))
+            if (child.name == "Road" || child.name == "Line" || child.name.StartsWith("Road_") || child.name.StartsWith("Line_") || child.name == "Sidewalks")
                 toRemove.Add(child.gameObject);
         foreach (var go in toRemove) Object.DestroyImmediate(go);
 
         MakePiece(root.transform, "Road_NE", roadMesh, roadMat);
         MakePiece(root.transform, "Line_NE", lineMesh, lineMat);
 
+        // Pločnik uz obje strane luka - isti izdignuti rubnjak kao na ravnim pločicama, samo
+        // aproksimiran nizom malih kvadara duž luka (PlaceCurbArc), jer luk nije ravan.
+        var sidewalks = new GameObject("Sidewalks");
+        sidewalks.transform.SetParent(root.transform, false);
+        var arcCenter = new Vector3(half, 0f, half);
+        SidewalkBuilder.PlaceCurbArc(sidewalks.transform, "Sidewalk_Inner", cube, sidewalkMat, arcCenter,
+            half - roadWidth * 0.5f - sidewalkWidth, half - roadWidth * 0.5f, 180f, 270f, 10);
+        SidewalkBuilder.PlaceCurbArc(sidewalks.transform, "Sidewalk_Outer", cube, sidewalkMat, arcCenter,
+            half + roadWidth * 0.5f, half + roadWidth * 0.5f + sidewalkWidth, 180f, 270f, 10);
+
         PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
         PrefabUtility.UnloadPrefabContents(root);
 
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
-        Debug.Log("RoadCurveMeshBuilder: zavoj presvučen glatkim lukom (Curve_Road.asset / Curve_Line.asset).");
+        Debug.Log("RoadCurveMeshBuilder: zavoj presvučen glatkim lukom, pločnik dodan (Curve_Road.asset / Curve_Line.asset).");
     }
 
     static void MakePiece(Transform parent, string name, Mesh mesh, Material mat)
@@ -78,14 +91,18 @@ public static class RoadCurveMeshBuilder
     // native stanje koje se ne prenosi čisto), pa je drugo pokretanje alata znalo ostaviti napola
     // stare/napola nove vrhove u istom meshu (otud "razmazan"/nazubljen izgled ceste u igri).
     // Clear() prvo potpuno prazni postojeći mesh, pa se sve piše ispočetka, svaki put.
-    static void FillArcMesh(Mesh mesh, float width, float y)
+    static void FillArcMesh(Mesh mesh, float width, float y) =>
+        FillArcBand(mesh, half - width * 0.5f, half + width * 0.5f, y);
+
+    // Generička verzija FillArcMesh-a - traka između proizvoljnog innerR/outerR (ne nužno
+    // centrirana na half) po istom luku (180°-270° oko NE kuta pločice). Koristi je i cesta/linija
+    // (centrirano na half) i pločnik uz nju (pomaknuto prema unutra/van).
+    static void FillArcBand(Mesh mesh, float innerR, float outerR, float y)
     {
         mesh.Clear();
 
         var verts = new List<Vector3>();
         var tris = new List<int>();
-        float inner = half - width * 0.5f;
-        float outer = half + width * 0.5f;
         var center = new Vector3(half, 0f, half);
         const float a0 = 180f, a1 = 270f;
 
@@ -96,8 +113,8 @@ public static class RoadCurveMeshBuilder
             var dir0 = new Vector3(Mathf.Cos(ang0), 0f, Mathf.Sin(ang0));
             var dir1 = new Vector3(Mathf.Cos(ang1), 0f, Mathf.Sin(ang1));
 
-            Vector3 pIn0 = center + dir0 * inner, pOut0 = center + dir0 * outer;
-            Vector3 pIn1 = center + dir1 * inner, pOut1 = center + dir1 * outer;
+            Vector3 pIn0 = center + dir0 * innerR, pOut0 = center + dir0 * outerR;
+            Vector3 pIn1 = center + dir1 * innerR, pOut1 = center + dir1 * outerR;
 
             int b = verts.Count;
             verts.Add(new Vector3(pIn0.x, y, pIn0.z));

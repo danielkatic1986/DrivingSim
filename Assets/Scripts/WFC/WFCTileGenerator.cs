@@ -7,7 +7,7 @@ public class WFCTileGenerator : MonoBehaviour
 {
     public TileSet tileSet;
     public Transform viewer;
-    public float tileSize = 10f;
+    public float tileSize = 20f;
     public int viewDistance = 3;
     public int seed = 0;
 
@@ -93,7 +93,7 @@ public class WFCTileGenerator : MonoBehaviour
         {
             // Trava - ravni proceduralni mesh (vidi TileVisual).
             GameObject goVisual = Instantiate(prefab.gameObject, new Vector3(pos.x, 0f, pos.z), Quaternion.identity, transform);
-            goVisual.GetComponent<TileVisual>().Build(tileSize);
+            goVisual.GetComponent<TileVisual>().Build(tileSize, coord, seed);
             spawned.Add(coord, goVisual);
             return;
         }

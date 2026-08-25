@@ -15,18 +15,22 @@ public static class RoundaboutMeshBuilder
     const string RoadMatPath = "Assets/Materials/Tile_RoadMat.mat";
     const string GroundMatPath = "Assets/Materials/Tile_GrassMat.mat";
     const string FlatQuadPath = "Assets/Prefabs/Tiles/Meshes/FlatLineQuad.asset";
-
     const string LineMatPath = "Assets/Materials/Tile_RoadLineMat.mat";
 
-    const float half = 5f;
-    const float roadWidth = 4f;
-    const float ringInner = 1.5f;
-    const float ringOuter = 4f;
-    const float ringMid = (ringInner + ringOuter) * 0.5f; // granica unutarnje/vanjske trake
+    const float half = 10f;
+    const float roadWidth = 6f; // realan gradski dvosmjerni profil, usklađeno sa svim ostalim cestama
+
+    // Pravi dvotračni kružni tok (pločica sad 20m, ne 10m) - s realnim autom (Car.prefab:
+    // 1.8m široko, 4.5m dugo, međuosovinski razmak 2.6m) svaka traka mora izdržati i vozilov
+    // "razvlak" prema van u zavoju (prednji prepust ide dalje od stvarnog radijusa staze), ne
+    // samo statičku širinu auta - na staroj (10m) pločici za dvije takve trake jednostavno
+    // nije bilo mjesta. Otočić u sredini radijusa 3, svaka traka ~3.5m (ringOuter-ringInner=7).
+    const float ringInner = 3f;
+    const float ringOuter = half;
+    const float ringMid = (ringInner + ringOuter) * 0.5f; // granica unutarnje/vanjske trake, i radijus spoja prilaza
     const float laneLineWidth = 0.15f;
     const int segments = 48;
     const float roadY = 0.02f;
-    const float lineY = 0.05f;
     const float groundY = 0f;
 
     [MenuItem("Tools/WFC/Build Roundabout Tile")]
@@ -48,10 +52,16 @@ public static class RoundaboutMeshBuilder
         Mesh ringMesh = LoadOrCreateMesh(MeshFolder + "/Roundabout_Ring.asset");
         FillRingMesh(ringMesh, ringInner, ringOuter, roadY, segments);
 
-        // Tanka kružnica na sredini prstena - vizualno dijeli unutarnju i vanjsku traku
-        // (dvije trake, kao pravi kružni tok), bez stvarne dvo-trakaste vozne logike.
+        // Tanka kružnica na sredini prstena - stvarno dijeli unutarnju i vanjsku traku (obje
+        // dovoljno široke za auto, vidi komentar kod ringInner/ringOuter gore).
         Mesh laneLineMesh = LoadOrCreateMesh(MeshFolder + "/Roundabout_LaneLine.asset");
-        FillRingMesh(laneLineMesh, ringMid - laneLineWidth * 0.5f, ringMid + laneLineWidth * 0.5f, lineY, segments);
+        FillRingMesh(laneLineMesh, ringMid - laneLineWidth * 0.5f, ringMid + laneLineWidth * 0.5f, roadY + 0.03f, segments);
+
+        // Pločnik oko središnjeg otočića (vanjski pločnik ne stane - prsten već seže do ruba
+        // pločice, vidi komentar kod ringOuter). Vanjski prilazi dobivaju svoj pločnik od
+        // SidewalkBuilder-a na susjednim ravnim pločicama, pa se ovdje ne dupliciraju.
+        var sidewalkMat = SidewalkBuilder.GetOrCreateMaterial();
+        var cube = SidewalkBuilder.GetCubeMesh();
 
         var root = new GameObject("Tile_Road_Roundabout");
 
@@ -74,6 +84,11 @@ public static class RoundaboutMeshBuilder
         laneLine.transform.SetParent(root.transform, false);
         laneLine.AddComponent<MeshFilter>().sharedMesh = laneLineMesh;
         laneLine.AddComponent<MeshRenderer>().sharedMaterial = lineMat;
+
+        var sidewalks = new GameObject("Sidewalks");
+        sidewalks.transform.SetParent(root.transform, false);
+        SidewalkBuilder.PlaceCurbArc(sidewalks.transform, "Sidewalk_Inner", cube, sidewalkMat, Vector3.zero,
+            ringInner - SidewalkBuilder.SidewalkWidth, ringInner, 0f, 360f, 32);
 
         // 4 priključka od ruba pločice - preklapaju se DUBOKO u prsten (do sredine trake, ne
         // samo do vanjskog ruba) da ravni rub priključka uvijek padne unutar zaobljenog prstena

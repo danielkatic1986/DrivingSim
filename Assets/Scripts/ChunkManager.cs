@@ -5,7 +5,7 @@ public class ChunkManager : MonoBehaviour
 {
     public TerrainGenerator chunkPrefab;    // ovdje ide TerrainChunk prefab
     public Transform viewer;    // koha pratimo (kamera, auto)
-    public int chunkSize = 20;  // MORA biti isto kao xSize i zSize
+    public int chunkSize = 40;  // MORA biti isto kao xSize i zSize
     public int viewDistance = 2;    // Koliko chunkova oko igrača
 
     [Tooltip("Opcionalno - ako je postavljen, pločice unutar chunka se odluče (i spawnaju) čim se chunk stvori, umjesto da čekaju WFCTileGenerator-ov vlastiti frontier. chunkSize mora biti cjelobrojni višekratnik tileSize.")]

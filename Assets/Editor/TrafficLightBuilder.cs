@@ -18,7 +18,7 @@ public static class TrafficLightBuilder
     const string TileAssetPath = "Assets/Prefabs/Tiles/TileAsset_CrossTrafficLights.asset";
     const string TileSetPath = "Assets/Prefabs/Tiles/TileSet.asset";
     const string RoadMatPath = "Assets/Materials/Tile_RoadMat.mat";
-    const float roadHalf = 2f;
+    const float roadHalf = 3f; // pola nove realne širine ceste (6m)
 
     [MenuItem("Tools/WFC/Remove Traffic Lights From Cross+T")]
     public static void RemoveFromCrossAndT()
