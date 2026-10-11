@@ -1016,7 +1016,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: dc38b4ebde06464dbc9e25707ff07099, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TimeOfDay
-  dayLength: 60
+  dayLength: 1800
   startHour: 18
   skybox: {fileID: 2100000, guid: 84c7afff5d12282d3a84f4a516247c51, type: 2}
   profile: {fileID: 11400000, guid: 10fc4df2da32a41aaa32d77bc913491c, type: 2}
@@ -1282,6 +1282,7 @@ GameObject:
   m_Component:
   - component: {fileID: 742567332}
   - component: {fileID: 742567333}
+  - component: {fileID: 742567334}
   m_Layer: 0
   m_Name: WFCGenerator
   m_TagString: Untagged
@@ -1316,13 +1317,56 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 94b88db16423ec4a7816ebe376f3dcf7, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WFCTileGenerator
-  tileSet: {fileID: 11400000, guid: 7eb297e3eec6defb09e138866f400be7, type: 2}
+  tileSet: {fileID: 11400000, guid: d761eadfade84e48a97dda1b2b8d6bc1, type: 2}
   viewer: {fileID: 1013119160}
   tileSize: 20
   viewDistance: 15
   seed: 0
   collapsesPerFrame: 10
   spawnCoord: {x: 0, y: 0}
+--- !u!114 &742567334
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 742567331}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7382083b2ed044a2b9a0d65caf42a79e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::HighwayGenerator
+  viewer: {fileID: 1013119160}
+  roadMaterial: {fileID: 2100000, guid: cf805e9f8e634f042b26e728f90171d4, type: 2}
+  lineMaterial: {fileID: 2100000, guid: da3bd93d087e47538f1bf63839807bbe, type: 2}
+  concreteMaterial: {fileID: 2100000, guid: 5d713cafb294ef0b1bd79ecf759fe81f, type: 2}
+  grassMaterial: {fileID: 2100000, guid: 768a12e1e776fd943a3646cbee6ecf01, type: 2}
+  roadHalfWidth: 8
+  medianWidth: 2
+  medianHeight: 1
+  shoulderWidth: 1.5
+  guardrailOffset: 10.5
+  guardrailHeight: 1.1
+  guardrailThickness: 0.5
+  lineWidth: 0.3
+  roadHeight: 0.03
+  stepLength: 5
+  turnChance: 0.015
+  turnStep: 0.6
+  curveLengthRange: {x: 20, y: 60}
+  tunnelLengthRange: {x: 300, y: 900}
+  tunnelSpacingRange: {x: 600, y: 1100}
+  tunnelHeight: 5.5
+  tunnelWallOffset: 0.5
+  halfLength: 400
+  chunkLength: 125
+  spawnLaneOffset: 6.25
+  treePrefabs:
+  - {fileID: 8934663408817415381, guid: 0e4df4580952aab5ebfe7e495ff1d3b1, type: 3}
+  - {fileID: 3392995057969524965, guid: 960c348bc9c813eaa8de6158779291bf, type: 3}
+  sceneryChance: 0.35
+  sceneryOffsetRange: {x: 14, y: 20}
+  treeWeight: 0.6
 --- !u!1 &832575517
 GameObject:
   m_ObjectHideFlags: 0
@@ -2036,6 +2080,10 @@ PrefabInstance:
       propertyPath: wfcGenerator
       value: 
       objectReference: {fileID: 742567333}
+    - target: {fileID: 9161795629242567092, guid: 76d5c7210ef3b466db3bcd8784ea783d, type: 3}
+      propertyPath: highwayGenerator
+      value: 
+      objectReference: {fileID: 742567334}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []

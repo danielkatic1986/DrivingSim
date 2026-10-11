@@ -24,6 +24,8 @@ public class CarController : MonoBehaviour
     public float maxSteerAngle = 45f;
     [Tooltip("Brzina glađenja skretanja (stupnjevi/s). Veće = brži odziv volana.")]
     public float steerSpeed = 130f;
+    [Tooltip("Maksimalna brzina naprijed (m/s) - limiter, sprječava tunneling kroz zidove.")]
+    public float maxSpeed = 55f;
 
     [Header("Stabilnost")]
     [Tooltip("Koliko se spušta težište ispod roota (m) - protiv prevrtanja.")]
@@ -32,6 +34,8 @@ public class CarController : MonoBehaviour
     [Header("Spawn")]
     [Tooltip("Ako je postavljen, auto se na Start spawna na njegov SpawnPoint (garantirana cesta).")]
     public WFCTileGenerator wfcGenerator;
+    [Tooltip("Ako je postavljen (autocesta), ima prednost nad wfcGenerator - auto kreće na autocesti.")]
+    public HighwayGenerator highwayGenerator;
     [Tooltip("Visina iznad ceste na koju se auto spusti pri spawnu (m) - kotači padnu dolje.")]
     public float spawnRideHeight = 1.0f;
 
@@ -43,7 +47,13 @@ public class CarController : MonoBehaviour
         rb = GetComponent<Rigidbody>();
         rb.centerOfMass += Vector3.down * centerOfMassDrop;
 
-        if (wfcGenerator != null)
+        if (highwayGenerator != null)
+        {
+            Vector3 p = highwayGenerator.SpawnPoint;
+            transform.position = new Vector3(p.x, p.y + spawnRideHeight, p.z);
+            transform.rotation = Quaternion.Euler(0f, highwayGenerator.SpawnHeading * Mathf.Rad2Deg, 0f);
+        }
+        else if (wfcGenerator != null)
         {
             Vector3 p = wfcGenerator.SpawnPoint;
             transform.position = new Vector3(p.x, p.y + spawnRideHeight, p.z);
@@ -79,6 +89,23 @@ public class CarController : MonoBehaviour
 
         foreach (var w in new[] { frontLeft, frontRight, rearLeft, rearRight })
             w.brakeTorque = brake;
+
+        // Limiter brzine: iznad maxSpeed gasimo motor (i lagano kočimo) da auto ne
+        // prijeđe CCD granicu i ne prođe kroz zidove (tunneling).
+        if (rb.linearVelocity.sqrMagnitude > 1f)
+        {
+            float forwardSpeed = Vector3.Dot(rb.linearVelocity, transform.forward);
+            if (forwardSpeed > maxSpeed)
+            {
+                rearLeft.motorTorque = 0f;
+                rearRight.motorTorque = 0f;
+                if (brake == 0f)
+                {
+                    rearLeft.brakeTorque = brakeTorque * 0.4f;
+                    rearRight.brakeTorque = brakeTorque * 0.4f;
+                }
+            }
+        }
 
         // Skretanje: prednji kotači, glatko lerpano prema ciljanom kutu.
         float targetAngle = steer * maxSteerAngle;

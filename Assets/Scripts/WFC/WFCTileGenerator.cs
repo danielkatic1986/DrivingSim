@@ -20,6 +20,10 @@ public class WFCTileGenerator : MonoBehaviour
     // Svjetska pozicija centra spawn pločice (y = 0, vozač dodaje eyeHeight).
     public Vector3 SpawnPoint { get; private set; }
 
+    // HighwayGenerator (proceduralna autocesta) može namjestiti pravi spawn
+    // (desna traka, ne centar ceste) nakon što se putanja izgradi.
+    public void SetSpawnPoint(Vector3 p) => SpawnPoint = p;
+
     WFCSolver solver;
     readonly Dictionary<Vector2Int, GameObject> spawned = new Dictionary<Vector2Int, GameObject>();
     readonly List<Vector2Int> frontier = new List<Vector2Int>();

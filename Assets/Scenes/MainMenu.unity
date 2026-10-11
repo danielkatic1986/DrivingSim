@@ -567,7 +567,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: dc38b4ebde06464dbc9e25707ff07099, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TimeOfDay
-  dayLength: 60
+  dayLength: 1800
   startHour: 18
   skybox: {fileID: 2100000, guid: 84c7afff5d12282d3a84f4a516247c51, type: 2}
   profile: {fileID: 11400000, guid: 10fc4df2da32a41aaa32d77bc913491c, type: 2}
