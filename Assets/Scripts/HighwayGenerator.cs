@@ -38,6 +38,26 @@ class HighwayMeshBuilder
         tris.Add(vertexStart + 3);
     }
 
+    // Trokut s normalom okrenutom prema 'outward' - ako je namotaj krivi, b/c se
+    // zamijene da ploha uvijek gleda prema van (npr. prema cesti).
+    public void Tri(Vector3 a, Vector3 b, Vector3 c, Vector3 outward)
+    {
+        Vector3 n = Vector3.Cross(b - a, c - a);
+        if (Vector3.Dot(n, outward) < 0f)
+        {
+            Vector3 t = b;
+            b = c;
+            c = t;
+        }
+        int vertexStart = verts.Count;
+        verts.Add(a);
+        verts.Add(b);
+        verts.Add(c);
+        tris.Add(vertexStart);
+        tris.Add(vertexStart + 1);
+        tris.Add(vertexStart + 2);
+    }
+
     public Mesh Build(string name)
     {
         if (verts.Count == 0) return null;
@@ -129,6 +149,16 @@ public class HighwayGenerator : MonoBehaviour
     [Tooltip("Udio drveća naspram kuća (0-1).")]
     public float treeWeight = 0.6f;
 
+    [Header("Kuće - materijali")]
+    [Tooltip("Materijal zidova kuća.")]
+    public Material houseWallMaterial;
+    [Tooltip("Materijal krova kuća (dvostrešni).")]
+    public Material houseRoofMaterial;
+    [Tooltip("Materijal vrata kuća.")]
+    public Material houseDoorMaterial;
+    [Tooltip("Materijal prozora kuća (stakla).")]
+    public Material houseWindowMaterial;
+
     List<HighwayPathPoint> path = new List<HighwayPathPoint>();
     List<Vector2> tunnels = new List<Vector2>(); // x = početak, y = kraj (metara)
     System.Random rng;
@@ -146,6 +176,12 @@ public class HighwayGenerator : MonoBehaviour
     {
         chunkSize = Mathf.Max(1, Mathf.RoundToInt(chunkLength / stepLength));
         rng = new System.Random(0);
+
+        // Fallback materijali za kuće ako nisu dodijeljeni u Inspectoru.
+        if (houseWallMaterial == null) houseWallMaterial = concreteMaterial;
+        if (houseRoofMaterial == null) houseRoofMaterial = roadMaterial;
+        if (houseDoorMaterial == null) houseDoorMaterial = roadMaterial;
+        if (houseWindowMaterial == null) houseWindowMaterial = roadMaterial;
 
         var start = new HighwayPathPoint();
         start.pos = new Vector3(10f, 0f, 10f);
@@ -301,6 +337,8 @@ public class HighwayGenerator : MonoBehaviour
         var slab = new HighwayMeshBuilder();
         var houseWalls = new HighwayMeshBuilder();
         var houseRoofs = new HighwayMeshBuilder();
+        var houseDoors = new HighwayMeshBuilder();
+        var houseWindows = new HighwayMeshBuilder();
 
         var go = new GameObject("HighwayChunk_" + chunkIndex);
         go.transform.SetParent(transform, false);
@@ -308,7 +346,7 @@ public class HighwayGenerator : MonoBehaviour
         for (int i = i0; i < i1; i++)
         {
             AddSegment(road, shoulders, median, guard, lines, walls, slab, i);
-            AddScenery(go, houseWalls, houseRoofs, i);
+            AddScenery(go, houseWalls, houseRoofs, houseDoors, houseWindows, i);
             AddBarrierColliders(go, i);
         }
 
@@ -319,8 +357,10 @@ public class HighwayGenerator : MonoBehaviour
         AttachMesh(go, "Lines", lines, lineMaterial, false);
         AttachMesh(go, "TunnelWalls", walls, roadMaterial, false);
         AttachMesh(go, "TunnelSlab", slab, roadMaterial, false);
-        AttachMesh(go, "HouseWalls", houseWalls, concreteMaterial, false);
-        AttachMesh(go, "HouseRoofs", houseRoofs, roadMaterial, false);
+        AttachMesh(go, "HouseWalls", houseWalls, houseWallMaterial, false);
+        AttachMesh(go, "HouseRoofs", houseRoofs, houseRoofMaterial, false);
+        AttachMesh(go, "HouseDoors", houseDoors, houseDoorMaterial, false);
+        AttachMesh(go, "HouseWindows", houseWindows, houseWindowMaterial, false);
 
         return go;
     }
@@ -511,7 +551,7 @@ public class HighwayGenerator : MonoBehaviour
     }
 
     // Pejzaž uz cestu: deterministički po indeksu koraka - drvo ili kuća sa strane.
-    void AddScenery(GameObject chunk, HighwayMeshBuilder houseWalls, HighwayMeshBuilder houseRoofs, int i)
+    void AddScenery(GameObject chunk, HighwayMeshBuilder houseWalls, HighwayMeshBuilder houseRoofs, HighwayMeshBuilder houseDoors, HighwayMeshBuilder houseWindows, int i)
     {
         int bits = Mix((int)(i * 73856093 + 19349663)) & 0x7FFFFFFF; // pozitivan, dobro izmiješan
         double r = bits / (double)0x7FFFFFFF;
@@ -536,7 +576,7 @@ public class HighwayGenerator : MonoBehaviour
         }
         else
         {
-            BuildHouse(houseWalls, houseRoofs, pos, p.headingRad, dir);
+            BuildHouse(houseWalls, houseRoofs, houseDoors, houseWindows, pos, p.headingRad, dir, bits);
         }
     }
 
@@ -551,42 +591,170 @@ public class HighwayGenerator : MonoBehaviour
         return x;
     }
 
-    // Jednostavna kuća: kutija (zidovi) + ravni krov. Pročelje gleda prema cesti.
-    void BuildHouse(HighwayMeshBuilder houseWalls, HighwayMeshBuilder houseRoofs, Vector3 pos, float headingRad, float dir)
+    // Kuća s dvostrešnim (zabatnim) krovom, vratima na pročelju i prozorima.
+    // Pročelje (vrata + prozori) gleda prema cesti. Sve plohe se generiraju
+    // s normalama okrenutim prema van, a kuća se malo varira po veličini
+    // (deterministički) da ne izgledaju sve identično.
+    void BuildHouse(HighwayMeshBuilder houseWalls, HighwayMeshBuilder houseRoofs, HighwayMeshBuilder houseDoors, HighwayMeshBuilder houseWindows, Vector3 pos, float headingRad, float dir, int bits)
     {
         Vector3 f = new Vector3(Mathf.Sin(headingRad), 0f, Mathf.Cos(headingRad));
         Vector3 front = new Vector3(Mathf.Cos(headingRad), 0f, -Mathf.Sin(headingRad)) * -dir;
 
-        float hx = 3.2f;
-        float hz = 2.4f;
-        float wallH = 2.4f;
+        // Determinističke varijacije dimenzija kuće.
+        float scale = 0.9f + ((bits >> 4) & 3) * 0.06f;            // 0.9 - 1.08
+        float wallH = (2.3f + ((bits >> 6) & 2) * 0.2f) * scale;   // visina zidova
+        float roofSlope = 0.55f + ((bits >> 8) & 1) * 0.08f;       // nagib krova (viši/niži)
+        float hx = (3.2f + ((bits >> 10) & 2) * 0.4f) * scale;     // pola širine (uz cestu)
+        float hz = (2.4f + ((bits >> 12) & 1) * 0.4f) * scale;     // pola dubine (od ceste)
 
+        // Glavne točke tlocrta (y = 0).
         Vector3 fl = pos + f * (-hx) + front * hz;
         Vector3 fr = pos + f * ( hx) + front * hz;
         Vector3 bl = pos + f * (-hx) + front * (-hz);
         Vector3 br = pos + f * ( hx) + front * (-hz);
 
-        WallQuad(houseWalls, fl, fr, wallH, false);
-        WallQuad(houseWalls, bl, br, wallH, true);
-        WallQuad(houseWalls, bl, fl, wallH, false);
-        WallQuad(houseWalls, br, fr, wallH, true);
+        // Vanjski zidovi - obod oko tlocrta, svaki s normalom prema van
+        // (pročelje uvijek prema cesti, bez obzira na stranu na kojoj je kuća).
+        WallFace(houseWalls, fl, fr, wallH, front);   // pročelje (prema cesti)
+        WallFace(houseWalls, bl, br, wallH, -front);  // stražnja strana
+        WallFace(houseWalls, bl, fl, wallH, -f);      // lijeva strana
+        WallFace(houseWalls, br, fr, wallH, f);       // desna strana
 
-        float ex = hx + 0.4f;
-        float ez = hz + 0.4f;
-        Vector3 r1 = pos + f * ( ex) + front * ez;
-        Vector3 r2 = pos + f * (-ex) + front * ez;
-        Vector3 r3 = pos + f * ( ex) + front * (-ez);
-        Vector3 r4 = pos + f * (-ex) + front * (-ez);
-        houseRoofs.Quad(r4, r3, r2, r1);
+        // Krov: dvostrešni s prevjesom. Sljeme ide uzduž ceste (duž f osi).
+        float eave = 0.45f;                                        // prevjes krova preko zidova
+        float ridgeH = wallH + (1.2f * roofSlope + 0.9f) * scale;  // visina sljemena
+        float ex = hx + eave;
+        float ez = hz + eave;
+
+        // Rubovi prevjesa na visini vrha zida.
+        Vector3 efl = pos + f * (-ex) + front * ez;   // prednji lijevi rub krova
+        Vector3 efr = pos + f * ( ex) + front * ez;
+        Vector3 ebl = pos + f * (-ex) + front * (-ez);
+        Vector3 ebr = pos + f * ( ex) + front * (-ez);
+
+        // Sljeme (greben) - vrh krova, u sredini (front = 0).
+        Vector3 ridgeL = pos + f * (-ex);
+        Vector3 ridgeR = pos + f * ( ex);
+
+        // Dvije krovne ravnine (prednja i stražnja kosina).
+        SlopeQuad(houseRoofs, efl, efr, ridgeR, ridgeL, wallH, ridgeH, front);
+        SlopeQuad(houseRoofs, ebl, ebr, ridgeL, ridgeR, wallH, ridgeH, -front);
+
+        // Zabatni trokuti na krajevima sljemena (uz cestu, uz bokove kuće).
+        GableTri(houseRoofs, ridgeL, efl, ebl, wallH, ridgeH, -f);
+        GableTri(houseRoofs, ridgeR, efr, ebr, wallH, ridgeH, f);
+
+        // Soffit - vodoravna ravnina na visini vrha zida koja zatvara šupljinu
+        // ispod prevjesa krova (da se odozdo kroz nju ne vidi nebo). Jedan
+        // veliki kvad preko cijelog tlocrta prevjesa, normala prema dolje.
+        float soffitY = wallH - 0.02f;
+        SoffitQuad(houseRoofs, efl, efr, ebr, ebl, soffitY);
+
+        // Vrata na pročelju (prema cesti), malo iznad tla.
+        float doorW = 1.0f;
+        float doorH = wallH - 0.2f;              // vrh vrata malo ispod vrha zida
+        float doorLift = wallH * 0.06f;          // prag vrata
+        Vector3 dCenter = pos + front * hz + Vector3.up * doorLift;
+        PanelQuad(houseDoors, dCenter, f, doorW, doorH, front);
+
+        // Prozori na pročelju - po jedan sa svake strane vrata.
+        float winW = 1.1f;
+        float winH = wallH * 0.38f;              // visina prozora razmjerna zidu
+        float winLift = wallH * 0.48f;           // donji rub prozora
+        float winX = hx * 0.52f;
+        Vector3 wl = pos + f * (-winX) + front * hz + Vector3.up * winLift;
+        Vector3 wr = pos + f * ( winX) + front * hz + Vector3.up * winLift;
+        WindowQuad(houseWindows, wl, f, winW, winH, front);
+        WindowQuad(houseWindows, wr, f, winW, winH, front);
+
+        // Prozori na bočnim zidovima (lijevo/desno), po jedan svaki.
+        Vector3 swl = pos + f * (-hx) + front * 0f + Vector3.up * winLift;
+        Vector3 swr = pos + f * ( hx) + front * 0f + Vector3.up * winLift;
+        WindowQuad(houseWindows, swl, front, winW * 0.9f, winH, -f);
+        WindowQuad(houseWindows, swr, front, winW * 0.9f, winH, f);
     }
 
-    // Okomiti zid kuće između dviju donjih točaka a,b do visine h.
-    // flip=true -> normala prema +strani, flip=false -> prema -strani (vanjski zidovi).
-    void WallQuad(HighwayMeshBuilder b, Vector3 a, Vector3 c, float h, bool flip)
+    // Okomiti zid kuće između dviju donjih točaka a,b do visine h,
+    // s normalom okrenutom prema 'outward'.
+    void WallFace(HighwayMeshBuilder b, Vector3 a, Vector3 c, float h, Vector3 outward)
     {
-        if (flip)
-            b.Quad(a, c, new Vector3(a.x, h, a.z), new Vector3(c.x, h, c.z));
-        else
-            b.Quad(a, new Vector3(a.x, h, a.z), c, new Vector3(c.x, h, c.z));
+        Vector3 aT = new Vector3(a.x, h, a.z);
+        Vector3 cT = new Vector3(c.x, h, c.z);
+        b.Tri(a, aT, c, outward);
+        b.Tri(aT, cT, c, outward);
+    }
+
+    // Krovna kosina (ravnina) od dva donja ruba prevjesa (a,b), preko sljemena
+    // (c,d) - normala okrenuta prema van (front/up ili -front/up). 'front' je
+    // vodoravni smjer kojim kosina "gleda" prema van.
+    void SlopeQuad(HighwayMeshBuilder b, Vector3 aEave, Vector3 bEave, Vector3 cRidge, Vector3 dRidge, float wallH, float ridgeH, Vector3 front)
+    {
+        Vector3 a0 = new Vector3(aEave.x, wallH, aEave.z);
+        Vector3 b0 = new Vector3(bEave.x, wallH, bEave.z);
+        Vector3 c1 = new Vector3(cRidge.x, ridgeH, cRidge.z);
+        Vector3 d1 = new Vector3(dRidge.x, ridgeH, dRidge.z);
+        Vector3 outward = (front + Vector3.up).normalized;
+        b.Tri(a0, b0, c1, outward);
+        b.Tri(a0, c1, d1, outward);
+    }
+
+    // Trokut zabata (na kraju krova) između sljemena i dva ruba prevjesa.
+    void GableTri(HighwayMeshBuilder b, Vector3 ridge, Vector3 aEave, Vector3 bEave, float wallH, float ridgeH, Vector3 outward)
+    {
+        Vector3 r = new Vector3(ridge.x, ridgeH, ridge.z);
+        Vector3 a = new Vector3(aEave.x, wallH, aEave.z);
+        Vector3 c = new Vector3(bEave.x, wallH, bEave.z);
+        b.Tri(r, a, c, outward);
+    }
+
+    // Vodoravni kvadrat (soffit, strop prevjesa) na visini y - normala prema dolje.
+    void SoffitQuad(HighwayMeshBuilder b, Vector3 a, Vector3 c, Vector3 d, Vector3 e, float y)
+    {
+        Vector3 A = new Vector3(a.x, y, a.z);
+        Vector3 C = new Vector3(c.x, y, c.z);
+        Vector3 D = new Vector3(d.x, y, d.z);
+        Vector3 E = new Vector3(e.x, y, e.z);
+        b.Tri(A, C, D, Vector3.down);
+        b.Tri(A, D, E, Vector3.down);
+    }
+
+    // Okomiti pravokutnik (vrata/prozor/panel) na zidu kuće.
+    // 'center' je donje-središte plohe na ravnini zida (y = dno), 'axis' je
+    // vodoravna os širine, a 'outward' vanjska normala zida.
+    // Ploha se lagano izdiže od zida (0.04) da ne z-fighta sa zidom.
+    void PanelQuad(HighwayMeshBuilder b, Vector3 center, Vector3 axis, float w, float h, Vector3 outward)
+    {
+        float lift = 0.04f;
+        Vector3 origin = center + outward * lift;
+        Vector3 a = origin - axis * (w * 0.5f);
+        Vector3 c = origin + axis * (w * 0.5f);
+        Vector3 aT = a + Vector3.up * h;
+        Vector3 cT = c + Vector3.up * h;
+        b.Tri(a, aT, c, outward);
+        b.Tri(aT, cT, c, outward);
+    }
+
+    // Prozor podijeljen na 2x2 panela (izgleda kao okvir s križem).
+    // 'center' je donje-središte prozora na zidu, 'axis' vodoravna os širine.
+    void WindowQuad(HighwayMeshBuilder b, Vector3 center, Vector3 axis, float w, float h, Vector3 outward)
+    {
+        float frame = 0.12f;
+        float pw = (w - frame * 3f) * 0.5f;  // širina jednog panela
+        float ph = (h - frame * 3f) * 0.5f;  // visina jednog panela
+        float cx0 = -w * 0.5f + frame + pw * 0.5f;
+        float cx1 =  w * 0.5f - frame - pw * 0.5f;
+        float cy0 = frame + ph * 0.5f;
+        float cy1 = h - frame - ph * 0.5f;
+
+        for (int row = 0; row < 2; row++)
+        {
+            float cy = row == 0 ? cy0 : cy1;
+            for (int col = 0; col < 2; col++)
+            {
+                float cx = col == 0 ? cx0 : cx1;
+                Vector3 pane = center + axis * cx + Vector3.up * cy;
+                PanelQuad(b, pane, axis, pw, ph, outward);
+            }
+        }
     }
 }

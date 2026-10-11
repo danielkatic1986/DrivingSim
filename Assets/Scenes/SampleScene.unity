@@ -1367,6 +1367,10 @@ MonoBehaviour:
   sceneryChance: 0.35
   sceneryOffsetRange: {x: 14, y: 20}
   treeWeight: 0.6
+  houseWallMaterial: {fileID: 2100000, guid: 7a1c9e3f5b7d2a4c6e8f0b1d3f5a7c9e, type: 2}
+  houseRoofMaterial: {fileID: 2100000, guid: 8c8d249177856d2e085092727becc48c, type: 2}
+  houseDoorMaterial: {fileID: 2100000, guid: 9c3e1a5b7d2f0e4a6c8e0b2d4f6a8c3e, type: 2}
+  houseWindowMaterial: {fileID: 2100000, guid: 36b017c9e144101f553f1b0c95f2d7c7, type: 2}
 --- !u!1 &832575517
 GameObject:
   m_ObjectHideFlags: 0
