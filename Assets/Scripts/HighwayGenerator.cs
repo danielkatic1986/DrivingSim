@@ -483,6 +483,7 @@ public class HighwayGenerator : MonoBehaviour
     {
         Vector3 r = new Vector3(Mathf.Cos(headingRad), 0f, -Mathf.Sin(headingRad));
         Vector3 pos = mid + r * offset;
+        pos.y += size.y * 0.5f; // box sjedne na tlo (0..height), inače centriran na y=0 -> pola ukopan, auto preskoči
 
         var go = new GameObject("Barrier");
         go.transform.SetParent(chunk.transform, false);
