@@ -26,10 +26,17 @@ public class CarController : MonoBehaviour
     public float steerSpeed = 130f;
     [Tooltip("Maksimalna brzina naprijed (m/s) - limiter, sprječava tunneling kroz zidove.")]
     public float maxSpeed = 55f;
+    [Tooltip("Pri ovoj brzini (m/s) skretanje je svedeno na highSpeedSteerFactor - protiv prevrtanja u zavoju.")]
+    public float steerReductionSpeed = 28f;
+    [Tooltip("Udio punog kuta skretanja pri velikoj brzini (0-1). Manje = stabilnije.")]
+    [Range(0.1f, 1f)]
+    public float highSpeedSteerFactor = 0.35f;
 
     [Header("Stabilnost")]
     [Tooltip("Koliko se spušta težište ispod roota (m) - protiv prevrtanja.")]
     public float centerOfMassDrop = 0.8f;
+    [Tooltip("Jakost anti-roll bara (N) - gura kotač s manjom kompresijom dolje, drži auto ravno u zavoju. 0 = isključeno.")]
+    public float antiRollForce = 9000f;
 
     [Header("Spawn")]
     [Tooltip("Ako je postavljen, auto se na Start spawna na njegov SpawnPoint (garantirana cesta).")]
@@ -41,6 +48,10 @@ public class CarController : MonoBehaviour
 
     Rigidbody rb;
     float currentSteerAngle;
+
+    // Za kokpit (brzinomjer + rotacija volana).
+    public float SpeedKmh => rb != null ? rb.linearVelocity.magnitude * 3.6f : 0f;
+    public float SteerAngle => currentSteerAngle;
 
     void Start()
     {
@@ -107,10 +118,43 @@ public class CarController : MonoBehaviour
             }
         }
 
-        // Skretanje: prednji kotači, glatko lerpano prema ciljanom kutu.
-        float targetAngle = steer * maxSteerAngle;
+        // Skretanje ovisno o brzini: pun kut pri sporoj vožnji, smanjen pri brzoj
+        // (manja bočna sila -> ne prevrće se u zavoju)
+        float speed = rb.linearVelocity.magnitude;
+        float t = Mathf.Clamp01(speed / steerReductionSpeed);
+        float steerLimit = Mathf.Lerp(maxSteerAngle, maxSteerAngle * highSpeedSteerFactor, t);
+        float targetAngle = steer * steerLimit;
         currentSteerAngle = Mathf.MoveTowards(currentSteerAngle, targetAngle, steerSpeed * Time.fixedDeltaTime);
         frontLeft.steerAngle = currentSteerAngle;
         frontRight.steerAngle = currentSteerAngle;
+
+        // Anti-roll barovi (prednji + stražnji) - drže auto ravno u zavoju.
+        ApplyAntiRoll(frontLeft, frontRight);
+        ApplyAntiRoll(rearLeft, rearRight);
+    }
+
+    // Anti-roll bar: razlika kompresije ovjesa lijevo/desno -> suprotna sila na
+    // Rigidbody kod svakog kotača. Smanjuje nagib karoserije i sprječava prevrtanje.
+    void ApplyAntiRoll(WheelCollider left, WheelCollider right)
+    {
+        if (antiRollForce <= 0f) return;
+
+        float travelL = WheelTravel(left, out bool groundedL);
+        float travelR = WheelTravel(right, out bool groundedR);
+
+        float force = (travelL - travelR) * antiRollForce;
+
+        if (groundedL)
+            rb.AddForceAtPosition(left.transform.up * -force, left.transform.position);
+        if (groundedR)
+            rb.AddForceAtPosition(right.transform.up * force, right.transform.position);
+    }
+
+    // Kompresija ovjesa kotača (0 = u zraku/pun hod, 1 = potpuno stisnut).
+    float WheelTravel(WheelCollider wheel, out bool grounded)
+    {
+        grounded = wheel.GetGroundHit(out WheelHit hit);
+        if (!grounded) return 1f;
+        return (-wheel.transform.InverseTransformPoint(hit.point).y - wheel.radius) / wheel.suspensionDistance;
     }
 }
