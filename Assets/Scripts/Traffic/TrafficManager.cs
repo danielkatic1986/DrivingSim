@@ -43,6 +43,8 @@ public class TrafficManager : MonoBehaviour
     [Header("Modeli")]
     [Tooltip("Tipovi vozila koji se pojavljuju - težine su u PickType().")]
     public bool spawnTrucks = true;
+    [Tooltip("Zakret modela ako FBX nije orijentiran naprijed (+Z). 0 = kako je izvezeno.")]
+    public float modelYawOffset = 0f;
 
     readonly List<TrafficVehicle> vehicles = new List<TrafficVehicle>();
     System.Random rng;
@@ -189,7 +191,7 @@ public class TrafficManager : MonoBehaviour
         Material body = bodyMaterials[rng.Next(bodyMaterials.Length)];
         counter++;
         var vehicle = TrafficCarFactory.Create(
-            carRoot, $"{type}_{counter:000}", type, body, materials);
+            carRoot, $"{type}_{counter:000}", type, body, materials, modelYawOffset);
         vehicle.Init(highway, lane, distance, speed); // odmah ga postavi na traku
         vehicles.Add(vehicle);
         return true;
@@ -233,6 +235,7 @@ public class TrafficManager : MonoBehaviour
         materials.glass = Lit(new Color(0.16f, 0.20f, 0.26f));
         materials.chassis = Lit(new Color(0.13f, 0.13f, 0.14f));
         materials.cargo = Lit(new Color(0.86f, 0.87f, 0.88f));
+        materials.plate = Lit(new Color(0.92f, 0.92f, 0.90f));
         materials.headlight = Lit(new Color(1f, 0.97f, 0.85f), new Color(1f, 0.93f, 0.7f) * 2f);
         materials.taillight = Lit(new Color(0.65f, 0.05f, 0.05f), new Color(0.8f, 0.05f, 0.05f) * 1.5f);
 
@@ -273,6 +276,7 @@ public class TrafficManager : MonoBehaviour
         if (materials.hub != null) Destroy(materials.hub);
         if (materials.chassis != null) Destroy(materials.chassis);
         if (materials.cargo != null) Destroy(materials.cargo);
+        if (materials.plate != null) Destroy(materials.plate);
         if (materials.glass != null) Destroy(materials.glass);
         if (materials.headlight != null) Destroy(materials.headlight);
         if (materials.taillight != null) Destroy(materials.taillight);

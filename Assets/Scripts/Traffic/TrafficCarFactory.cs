@@ -36,6 +36,7 @@ public static class TrafficCarFactory
         public Material glass;      // stakla
         public Material chassis;    // branici, retrovizori, donji dio
         public Material cargo;      // bijela kutija kombija/kamiona
+        public Material plate;      // registarske tablice
         public Material headlight;
         public Material taillight;
     }
@@ -57,7 +58,8 @@ public static class TrafficCarFactory
         }
     }
 
-    public static TrafficVehicle Create(Transform parent, string name, TrafficVehicleType type, Material bodyMaterial, Materials shared)
+    public static TrafficVehicle Create(Transform parent, string name, TrafficVehicleType type,
+        Material bodyMaterial, Materials shared, float yawOffset = 0f)
     {
         TrafficCarSpec spec = Spec(type);
 
@@ -81,22 +83,79 @@ public static class TrafficCarFactory
         box.center = new Vector3(0f, spec.height * 0.5f, 0f);
         box.size = new Vector3(spec.width, spec.height * 0.92f, spec.length);
 
-        switch (type)
+        GameObject model = LoadModel(type);
+        if (model != null)
         {
-            case TrafficVehicleType.Van:
-                BuildVan(root.transform, spec, bodyMaterial, shared);
-                break;
-            case TrafficVehicleType.Truck:
-                BuildTruck(root.transform, spec, bodyMaterial, shared);
-                break;
-            default:
-                BuildCar(root.transform, spec, bodyMaterial, shared);
-                break;
+            // Model iz Blenderа (Tools/blender/make_vehicles.py) - detaljniji izgled.
+            GameObject visual = Object.Instantiate(model, root.transform);
+            visual.name = type + "_Model";
+            visual.transform.localPosition = Vector3.zero;
+            visual.transform.localRotation = Quaternion.Euler(0f, yawOffset, 0f);
+            ApplyImportedMaterials(visual, bodyMaterial, shared);
+        }
+        else
+        {
+            // Rezerva: proceduralni model ako FBX nije u Resources/Traffic.
+            switch (type)
+            {
+                case TrafficVehicleType.Van:
+                    BuildVan(root.transform, spec, bodyMaterial, shared);
+                    break;
+                case TrafficVehicleType.Truck:
+                    BuildTruck(root.transform, spec, bodyMaterial, shared);
+                    break;
+                default:
+                    BuildCar(root.transform, spec, bodyMaterial, shared);
+                    break;
+            }
         }
 
         var vehicle = root.AddComponent<TrafficVehicle>();
         vehicle.Configure(spec.length, spec.width);
         return vehicle;
+    }
+
+    // ------------------------------------------------------------------
+    // Modeli iz Blendera (Assets/Resources/Traffic/<Tip>.fbx)
+    // ------------------------------------------------------------------
+    static readonly System.Collections.Generic.Dictionary<TrafficVehicleType, GameObject> ModelCache =
+        new System.Collections.Generic.Dictionary<TrafficVehicleType, GameObject>();
+
+    static GameObject LoadModel(TrafficVehicleType type)
+    {
+        if (ModelCache.TryGetValue(type, out GameObject cached))
+            return cached;
+
+        GameObject model = Resources.Load<GameObject>("Traffic/" + type);
+        ModelCache[type] = model;
+        if (model == null)
+            Debug.LogWarning($"TrafficCarFactory: nema modela Resources/Traffic/{type} - koristim proceduralni.");
+        return model;
+    }
+
+    // Blender materijali ("Body", "Glass", "Tyre", ...) mapiraju se na zajedničke
+    // URP materijale, pa boja karoserije i dalje dolazi iz palete.
+    static void ApplyImportedMaterials(GameObject visual, Material bodyMaterial, Materials shared)
+    {
+        foreach (var rend in visual.GetComponentsInChildren<Renderer>(true))
+        {
+            Material source = rend.sharedMaterial;
+            if (source == null) continue;
+
+            string n = source.name.ToLowerInvariant();
+            Material target =
+                n.Contains("body") ? bodyMaterial :
+                n.Contains("glass") ? shared.glass :
+                n.Contains("tyre") || n.Contains("tire") ? shared.wheel :
+                n.Contains("rim") ? shared.hub :
+                n.Contains("cargo") ? shared.cargo :
+                n.Contains("plate") ? shared.plate :
+                n.Contains("headlight") ? shared.headlight :
+                n.Contains("taillight") ? shared.taillight :
+                n.Contains("trim") ? shared.chassis : null;
+
+            if (target != null) rend.sharedMaterial = target;
+        }
     }
 
     static float MassFor(TrafficVehicleType type)
