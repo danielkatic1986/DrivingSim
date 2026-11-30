@@ -979,7 +979,7 @@ MonoBehaviour:
   maxReverseSpeed: 8
   handbrakeTorque: 4000
   centerOfMassDrop: 0.55
-  antiRollForce: 0
+  antiRollForce: 7000
   autoResetWhenFlipped: 1
   autoResetDelay: 2.5
   flipSpeedThreshold: 3

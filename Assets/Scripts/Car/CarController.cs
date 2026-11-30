@@ -202,10 +202,10 @@ public class CarController : MonoBehaviour
         // ostati u nakrivljenom vozilu). Ne diramo tijekom sudara/okretanja.
         float tilt = Vector3.Angle(transform.up, Vector3.up);
         bool spinning = rb.angularVelocity.magnitude > 1.5f;
-        if (tilt > 35f && !spinning)
+        if (tilt > 25f && !spinning)
         {
             tiltTime += Time.deltaTime;
-            if (tiltTime > 2f)
+            if (tiltTime > 1.5f)
             {
                 RecoverToRoad($"vozilo je bilo nakrivljeno {tilt:F0} stupnjeva");
                 tiltTime = 0f;
