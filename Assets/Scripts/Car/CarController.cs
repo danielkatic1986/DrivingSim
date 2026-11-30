@@ -71,6 +71,9 @@ public class CarController : MonoBehaviour
     public bool freezeTilt = true;
 
     [Header("Sudari")]
+    [Tooltip("Trenje karoserije pri struganju o zid ili drugo vozilo (0-1). Malo = auto klizi uz ogradu.")]
+    [Range(0f, 1f)]
+    public float bodyFriction = 0.15f;
     [Tooltip("Najmanja relativna brzina (m/s) koja se broji kao sudar s drugim vozilom.")]
     public float crashSpeedThreshold = 3f;
     [Tooltip("Nakon sudara, ako se auto vrti ili je prevrnut, stabiliziraj ga nakon ovog vremena (s).")]
@@ -104,17 +107,35 @@ public class CarController : MonoBehaviour
     // Za bilježenje podataka (Faza 3) i završni rezultat.
     public int CrashCount { get; private set; }
     public float LastCrashTime { get; private set; } = -1f;
+    // Koliko je puta vozilo vraćeno na cestu (tipka R, prevrnut, zaglavio).
+    public int ResetCount { get; private set; }
+
+    // Zaključane kontrole (odbrojavanje na početku scenarija, kraj scenarija):
+    // tipke se ignoriraju, a auto koči i volan se vraća u sredinu.
+    public bool ControlsLocked { get; private set; }
+    public void SetControlsLocked(bool locked) => ControlsLocked = locked;
 
     // Za kokpit (brzinomjer + rotacija volana).
     public float SpeedKmh => rb != null ? rb.linearVelocity.magnitude * 3.6f : 0f;
     public float SteerAngle => currentSteerAngle;
     // Predznak brzine naprijed (m/s) - negativno = vožnja unatrag.
+    // Pritisak na gas 0-1 (za okretomjer na ploči).
+    public float Throttle { get; private set; }
     public float ForwardSpeed => rb != null ? Vector3.Dot(rb.linearVelocity, transform.forward) : 0f;
 
     void Start()
     {
         rb = GetComponent<Rigidbody>();
         rb.centerOfMass += Vector3.down * centerOfMassDrop;
+        // Kamera vozača je dijete Rigidbodyja - bez interpolacije trza između
+        // fizikalnih koraka (FixedUpdate 50 Hz vs. render 60+ Hz).
+        rb.interpolation = RigidbodyInterpolation.Interpolate;
+        // Više iteracija rješavača = manji prodor u zidove pri jačem guranju.
+        rb.solverIterations = Mathf.Max(rb.solverIterations, 12);
+        rb.solverVelocityIterations = Mathf.Max(rb.solverVelocityIterations, 4);
+        // Zadano Unity izbacuje tijelo iz zida i do 10 m/s - auto se "odbije" od ograde.
+        rb.maxDepenetrationVelocity = 3f;
+        ApplyBodyPhysics();
 
         if (freezeTilt)
         {
@@ -140,9 +161,12 @@ public class CarController : MonoBehaviour
             spawnRotation = transform.rotation;
         }
 
-        transform.position = spawnPosition;
-        transform.rotation = spawnRotation;
+        // Teleport (Transform + Rigidbody): s interpolacijom samo transform.position
+        // ne pomakne fizikalno tijelo - auto bi ostao u ishodištu, bez ceste, i propao.
+        Teleport(spawnPosition, spawnRotation);
 
+        // Dok se cesta ne izgradi, auto miruje (kinematic) - ne pada u prazninu.
+        rb.isKinematic = true;
         StartCoroutine(SnapSpawnToGround());
     }
 
@@ -160,21 +184,16 @@ public class CarController : MonoBehaviour
                 // tanki collider ceste, auto propadne i zakrivi se).
                 spawnPosition.y = groundY + RestHeight();
 
-                // Ako auto još stoji na spawnu (nije se odmaknuo), prebaci ga na tlo.
-                Vector3 flatCar = new Vector3(transform.position.x, 0f, transform.position.z);
-                Vector3 flatSpawn = new Vector3(spawnPosition.x, 0f, spawnPosition.z);
-                if (Vector3.Distance(flatCar, flatSpawn) < 2f)
-                {
-                    rb.linearVelocity = Vector3.zero;
-                    rb.angularVelocity = Vector3.zero;
-                    transform.position = spawnPosition;
-                    transform.rotation = spawnRotation;
-                }
+                Teleport(spawnPosition, spawnRotation);
+                rb.isKinematic = false;
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
                 Debug.Log($"CarController: spawn na tlu y={groundY:F2} (auto y={spawnPosition.y:F2}).");
                 yield break;
             }
             yield return null;
         }
+        rb.isKinematic = false;
         Debug.LogWarning("CarController: ispod spawn točke nema tla - auto će pasti. Provjeri generator ceste.");
     }
 
@@ -192,7 +211,7 @@ public class CarController : MonoBehaviour
     // vrati ga na visinu odmora - isti mehanizam kao za spawn.
     void CheckStuck()
     {
-        if (rb == null || transform.position.y > 5f) return;
+        if (rb == null || rb.isKinematic || transform.position.y > 5f) return;
 
         float speed = rb.linearVelocity.magnitude;
         bool anyGrounded = frontLeft != null && frontLeft.GetGroundHit(out _);
@@ -228,13 +247,12 @@ public class CarController : MonoBehaviour
     // Vraća auto uspravno na visinu odmora, zadržava smjer vožnje.
     void RecoverToRoad(string reason)
     {
+        ResetCount++;
         Vector3 euler = transform.eulerAngles;
-        transform.rotation = Quaternion.Euler(0f, euler.y, 0f);
-
         Vector3 pos = transform.position;
         if (TryGetGroundHeight(pos, out float groundY))
             pos.y = groundY + RestHeight();
-        transform.position = pos;
+        Teleport(pos, Quaternion.Euler(0f, euler.y, 0f));
 
         if (rb != null)
         {
@@ -268,10 +286,17 @@ public class CarController : MonoBehaviour
 
     void Update()
     {
+        // Sigurnosna mreža: ako auto ipak propadne ispod svijeta, vrati ga na spawn.
+        if (rb != null && !rb.isKinematic && transform.position.y < spawnPosition.y - 30f)
+        {
+            Debug.LogWarning("CarController: auto je propao ispod ceste - reset na spawn.");
+            ResetVehicle();
+        }
+
         if (!acceptInput) return;
 
         var kb = Keyboard.current;
-        if (kb != null && kb.rKey.wasPressedThisFrame)
+        if (kb != null && !ControlsLocked && kb.rKey.wasPressedThisFrame)
         {
             ResetVehicle();
             return;
@@ -284,6 +309,33 @@ public class CarController : MonoBehaviour
 
     // Sudar s vozilom u prometu - bilježi se i pokreće stabilizaciju ako se auto
     // počne nekontrolirano vrtjeti (udarci znaju zavrtjeti vozilo).
+    // Dijagnostika: ako auto uđe u prepreku dublje od 2 cm, ispiši koliko i u što
+    // (najviše jednom u sekundi). Promet se ne broji - to su sudari s vozilima.
+    float worstPenetration;
+    string worstPenetrationWith;
+    float nextPenetrationLog;
+
+    void OnCollisionStay(Collision collision)
+    {
+        if (collision.collider.GetComponentInParent<TrafficVehicle>() != null) return;
+        for (int i = 0; i < collision.contactCount; i++)
+        {
+            var contact = collision.GetContact(i);
+            if (contact.separation < worstPenetration)
+            {
+                worstPenetration = contact.separation;
+                worstPenetrationWith = $"{collision.collider.name} (dio auta: {contact.thisCollider.name})";
+            }
+        }
+        if (worstPenetration < -0.02f && Time.time >= nextPenetrationLog)
+        {
+            Debug.LogWarning($"[Sudar] auto je {-worstPenetration * 100f:F0} cm u '{worstPenetrationWith}' " +
+                             $"pri {SpeedKmh:F0} km/h");
+            nextPenetrationLog = Time.time + 1f;
+            worstPenetration = 0f;
+        }
+    }
+
     void OnCollisionEnter(Collision collision)
     {
         if (collision.relativeVelocity.magnitude < crashSpeedThreshold) return;
@@ -306,7 +358,7 @@ public class CarController : MonoBehaviour
         if (!spinning && !tilted) return;
 
         Vector3 euler = transform.eulerAngles;
-        transform.rotation = Quaternion.Euler(0f, euler.y, 0f);
+        Teleport(transform.position, Quaternion.Euler(0f, euler.y, 0f));
 
         Vector3 v = rb.linearVelocity;
         v.y = 0f;
@@ -319,6 +371,12 @@ public class CarController : MonoBehaviour
     void FixedUpdate()
     {
         if (!acceptInput || rb == null) return;
+
+        if (ControlsLocked)
+        {
+            HoldStill();
+            return;
+        }
 
         var kb = Keyboard.current;
         if (kb == null) return;
@@ -361,6 +419,8 @@ public class CarController : MonoBehaviour
         {
             brake = brakeTorque * engineBrakeFactor;                             // kočenje motorom
         }
+
+        Throttle = gasKey || motor < 0f ? 1f : 0f;
 
         // Rikverc ne prelazi maxReverseSpeed.
         if (motor < 0f && forwardSpeed < -maxReverseSpeed)
@@ -447,16 +507,64 @@ public class CarController : MonoBehaviour
     public void ResetVehicle()
     {
         if (rb == null) return;
+        ResetCount++;
 
         rb.linearVelocity = Vector3.zero;
         rb.angularVelocity = Vector3.zero;
-        transform.position = spawnPosition;
-        transform.rotation = spawnRotation;
+        Teleport(spawnPosition, spawnRotation);
 
         currentSteerAngle = 0f;
         if (frontLeft != null) frontLeft.steerAngle = 0f;
         if (frontRight != null) frontRight.steerAngle = 0f;
         flippedTime = 0f;
+    }
+
+    // Premješta auto i Transform i Rigidbody - s uključenom interpolacijom samo
+    // transform.position bi interpolacija u sljedećem frameu "vratila" natrag.
+    void Teleport(Vector3 pos, Quaternion rot)
+    {
+        transform.SetPositionAndRotation(pos, rot);
+        if (rb != null)
+        {
+            rb.position = pos;
+            rb.rotation = rot;
+        }
+    }
+
+    // Karoserija klizi uz zidove (lim o beton), umjesto da "zapne" trenjem gume (0.6)
+    // i zaustavi se ili zavrti. Zove se i iz Cockpita nakon dodavanja collidera retrovizora.
+    PhysicsMaterial bodyPhysics;
+
+    public void ApplyBodyPhysics()
+    {
+        if (bodyPhysics == null)
+        {
+            bodyPhysics = new PhysicsMaterial("CarBody")
+            {
+                dynamicFriction = bodyFriction,
+                staticFriction = bodyFriction,
+                bounciness = 0f,
+                frictionCombine = PhysicsMaterialCombine.Minimum,
+                bounceCombine = PhysicsMaterialCombine.Minimum,
+            };
+        }
+        foreach (var col in GetComponentsInChildren<Collider>(true))
+            if (!(col is WheelCollider)) col.sharedMaterial = bodyPhysics;
+    }
+
+    // Zaključane kontrole: bez gasa, puna kočnica, volan u sredinu.
+    void HoldStill()
+    {
+        Throttle = 0f;
+        foreach (var w in new[] { frontLeft, frontRight, rearLeft, rearRight })
+        {
+            if (w == null) continue;
+            w.motorTorque = 0f;
+            w.brakeTorque = brakeTorque;
+        }
+        currentSteerAngle = Mathf.MoveTowards(currentSteerAngle, 0f, steerSpeed * Time.fixedDeltaTime);
+        if (frontLeft != null) frontLeft.steerAngle = currentSteerAngle;
+        if (frontRight != null) frontRight.steerAngle = currentSteerAngle;
     }
 
     // Prevrnuti auto blokira vožnju - nakon autoResetDelay ga vratimo na cestu.

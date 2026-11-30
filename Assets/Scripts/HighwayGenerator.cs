@@ -95,13 +95,13 @@ public class HighwayGenerator : MonoBehaviour
     [Tooltip("Širina medijane (m).")]
     public float medianWidth = 2f;
     [Tooltip("Visina betonske medijane (bloka) (m).")]
-    public float medianHeight = 1f;
+    public float medianHeight = 0.8f;
     [Tooltip("Širina pločnika (ramena) uz rub ceste (m).")]
     public float shoulderWidth = 1.5f;
     [Tooltip("Udaljenost ograde od centra ceste (m).")]
     public float guardrailOffset = 10.5f;
     [Tooltip("Visina ograde - cvrsti betonski zid (m).")]
-    public float guardrailHeight = 1.1f;
+    public float guardrailHeight = 0.8f;
     [Tooltip("Debljina ograde (m).")]
     public float guardrailThickness = 0.5f;
     [Tooltip("Širina bijele crte (m).")]
@@ -174,6 +174,9 @@ public class HighwayGenerator : MonoBehaviour
     Dictionary<int, GameObject> chunks = new Dictionary<int, GameObject>();
 
     public Vector3 SpawnPoint { get; private set; }
+
+    // Zakret generatora oko osi Y (rad) - za pretvorbu smjera putanje u svjetski.
+    float WorldYawRad => transform.eulerAngles.y * Mathf.Deg2Rad;
     public float SpawnHeading { get; private set; }
 
     // ------------------------------------------------------------------
@@ -213,7 +216,7 @@ public class HighwayGenerator : MonoBehaviour
         }
         Vector3 right = new Vector3(Mathf.Cos(headingRad), 0f, -Mathf.Sin(headingRad));
         pos = center + right * GetLaneOffset(lane);
-        pos.y = roadHeight; // vozila stoje na asfaltu, ne na sredini putanje
+        pos.y = transform.position.y + roadHeight; // vozila stoje na asfaltu, ne na sredini putanje
         return true;
     }
 
@@ -241,6 +244,10 @@ public class HighwayGenerator : MonoBehaviour
         float aDeg = a.headingRad * Mathf.Rad2Deg;
         float bDeg = b.headingRad * Mathf.Rad2Deg;
         headingRad = Mathf.LerpAngle(aDeg, bDeg, u) * Mathf.Deg2Rad;
+
+        // Putanja je u lokalnom prostoru generatora - van dajemo svjetske koordinate.
+        pos = transform.TransformPoint(pos);
+        headingRad += WorldYawRad;
         return true;
     }
 
@@ -249,6 +256,7 @@ public class HighwayGenerator : MonoBehaviour
     public int GetNearestPathIndex(Vector3 worldPos)
     {
         if (path.Count == 0) return 0;
+        worldPos = transform.InverseTransformPoint(worldPos);   // putanja je u lokalnom prostoru
 
         int best = 0;
         float bestDist = float.MaxValue;
@@ -300,8 +308,8 @@ public class HighwayGenerator : MonoBehaviour
         int spawnIdx = Mathf.Clamp(spawnPathIndex, 0, path.Count - 1);
         HighwayPathPoint spawnStep = path[spawnIdx];
         Vector3 right = new Vector3(Mathf.Cos(spawnStep.headingRad), 0f, -Mathf.Sin(spawnStep.headingRad));
-        SpawnPoint = spawnStep.pos + right * spawnLaneOffset;
-        SpawnHeading = spawnStep.headingRad;
+        SpawnPoint = transform.TransformPoint(spawnStep.pos + right * spawnLaneOffset);
+        SpawnHeading = spawnStep.headingRad + WorldYawRad;
 
         var wfc = GetComponent<WFCTileGenerator>();
         if (wfc != null)
@@ -312,7 +320,7 @@ public class HighwayGenerator : MonoBehaviour
     {
         if (viewer == null) return;
 
-        viewerIdx = FindNearest(viewerIdx, viewer.position);
+        viewerIdx = FindNearest(viewerIdx, transform.InverseTransformPoint(viewer.position));
         EnsurePath(viewerIdx);
         UpdateChunks();
     }
@@ -613,10 +621,13 @@ public class HighwayGenerator : MonoBehaviour
         Vector3 pos = mid + r * offset;
         pos.y = yBottom + size.y * 0.5f; // donji rub boxa je na yBottom, inače centriran na y=0 -> pola ukopan
 
+        // Lokalne koordinate (kao i meshevi ceste i zidova). Generator ne mora biti u
+        // ishodištu svijeta - npr. objekt "World" u sceni je na (0.5, 0, 0.5); sa
+        // svjetskim koordinatama collider je bio pola metra pored vidljivog zida.
         var go = new GameObject(goName);
         go.transform.SetParent(chunk.transform, false);
-        go.transform.position = pos;
-        go.transform.rotation = Quaternion.Euler(0f, headingRad * Mathf.Rad2Deg, 0f);
+        go.transform.localPosition = pos;
+        go.transform.localRotation = Quaternion.Euler(0f, headingRad * Mathf.Rad2Deg, 0f);
         go.transform.localScale = size;
         go.AddComponent<BoxCollider>(); // BoxCollider 1,1,1 * localScale = veličina
     }

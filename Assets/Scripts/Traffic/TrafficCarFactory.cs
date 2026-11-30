@@ -92,6 +92,9 @@ public static class TrafficCarFactory
             visual.transform.localPosition = Vector3.zero;
             AlignModel(visual, yawOffset);
             ApplyImportedMaterials(visual, bodyMaterial, shared);
+            SeparateFlushParts(visual, root.transform);
+            if (type == TrafficVehicleType.Truck)
+                CompleteTruckRear(visual, root.transform, shared.chassis);
         }
         else
         {
@@ -113,6 +116,104 @@ public static class TrafficCarFactory
         var vehicle = root.AddComponent<TrafficVehicle>();
         vehicle.Configure(spec.length, spec.width);
         return vehicle;
+    }
+
+    // Tanki dijelovi na površini (stakla, vrata, letve, tablice) u modelu leže u istoj
+    // ravnini kao karoserija (npr. stražnje staklo kombija: 0 mm, vrata prikolice: 3 mm) -
+    // na udaljenosti treperi (z-fighting). Pomakni ih malo prema van.
+    static void SeparateFlushParts(GameObject visual, Transform root)
+    {
+        Bounds all = LocalBounds(visual, root);
+        foreach (var mf in visual.GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (mf.sharedMesh == null) continue;
+            string n = mf.gameObject.name;
+            Bounds b = LocalBounds(mf.gameObject, root);
+            Vector3 size = b.size;
+            Vector3 dir;
+            float area;
+
+            if (n.Contains("Glass") || n.Contains("Windshield"))
+            {
+                // Stakla (i kosa stražnja): od središta vozila prema van.
+                dir = (b.center - all.center).normalized;
+                area = Mathf.Max(size.x * size.y, size.y * size.z, size.x * size.z);
+            }
+            else
+            {
+                int axis = size.x < size.y ? (size.x < size.z ? 0 : 2) : (size.y < size.z ? 1 : 2);
+                if (axis == 1 || size[axis] >= 0.06f) continue;                       // samo tanke okomite plohe
+                float w1 = size[(axis + 1) % 3], w2 = size[(axis + 2) % 3];
+                if (Mathf.Max(w1, w2) < 0.04f) continue;
+                float delta = b.center[axis] - all.center[axis];
+                if (Mathf.Abs(delta) < 0.1f) continue;                                 // nije na vanjskoj strani
+                dir = Vector3.zero;
+                dir[axis] = Mathf.Sign(delta);
+                area = w1 * w2;
+            }
+
+            // Manji dijelovi više (tablica na rešetki, kvaka na vratima) - da ne ostanu u
+            // istoj ravnini s većim dijelom na kojem leže.
+            float offset = Mathf.Clamp(0.003f / Mathf.Sqrt(Mathf.Max(area, 1e-6f)), 0.006f, 0.02f);
+            mf.transform.position += root.TransformDirection(dir * offset);
+        }
+    }
+
+    // Prikolica kamiona iz Blendera "lebdi": ispod sanduka su samo dvije tanke grede, a
+    // stražnja svjetla vise u zraku. Dodaj pod prikolice (između kotača i sanduka) i
+    // stražnju ploču na kojoj stoje svjetla - mjereno iz dijelova samog modela.
+    static void CompleteTruckRear(GameObject visual, Transform root, Material material)
+    {
+        if (!TryPartBounds(visual, root, "Trailer", true, out Bounds trailer)) return;
+        if (!TryPartBounds(visual, root, "Wheel_", false, out Bounds wheels)) return;
+
+        float bedTop = trailer.min.y + 0.01f;
+        float bedBottom = Mathf.Min(wheels.max.y + 0.02f, bedTop - 0.05f);
+        float halfX = trailer.extents.x - 0.03f;
+        bool rearIsMin = trailer.center.z < wheels.center.z;      // prikolica je iza kabine
+        float rearZ = rearIsMin ? trailer.min.z : trailer.max.z;
+        float inward = rearIsMin ? 1f : -1f;
+
+        // Pod prikolice cijelom duljinom sanduka
+        Block(root, "TrailerBed", material,
+              new Vector3(-halfX, bedBottom, trailer.min.z), new Vector3(halfX, bedTop, trailer.max.z));
+
+        // Stražnja ploča od svjetala do poda (svjetla malo vire iz nje)
+        float panelBottom = bedBottom - 0.4f;
+        if (TryPartBounds(visual, root, "LightRear", false, out Bounds lights))
+            panelBottom = lights.min.y - 0.04f;
+        Vector3 a = new Vector3(-halfX - 0.02f, panelBottom, rearZ + inward * 0.004f);
+        Vector3 b = new Vector3(halfX + 0.02f, trailer.min.y - 0.002f, rearZ + inward * 0.05f);
+        Block(root, "TrailerRearPanel", material, Vector3.Min(a, b), Vector3.Max(a, b));
+    }
+
+    // Granice dijelova modela čije ime počinje (ili je točno) zadanim nazivom.
+    static bool TryPartBounds(GameObject visual, Transform space, string name, bool exact, out Bounds result)
+    {
+        result = new Bounds();
+        bool any = false;
+        foreach (var mf in visual.GetComponentsInChildren<MeshFilter>(true))
+        {
+            string n = mf.gameObject.name;
+            if (exact ? n != name : !n.StartsWith(name)) continue;
+            Bounds b = LocalBounds(mf.gameObject, space);
+            if (!any) { result = b; any = true; }
+            else result.Encapsulate(b);
+        }
+        return any;
+    }
+
+    static void Block(Transform root, string name, Material material, Vector3 min, Vector3 max)
+    {
+        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        Object.DestroyImmediate(go.GetComponent<Collider>());   // jedan collider je na korijenu
+        go.name = name;
+        go.layer = root.gameObject.layer;
+        go.transform.SetParent(root, false);
+        go.transform.localPosition = (min + max) * 0.5f;
+        go.transform.localRotation = Quaternion.identity;
+        go.transform.localScale = max - min;
+        if (material != null) go.GetComponent<Renderer>().sharedMaterial = material;
     }
 
     // ------------------------------------------------------------------

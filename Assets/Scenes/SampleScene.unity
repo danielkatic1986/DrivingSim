@@ -1343,10 +1343,10 @@ MonoBehaviour:
   grassMaterial: {fileID: 2100000, guid: 768a12e1e776fd943a3646cbee6ecf01, type: 2}
   roadHalfWidth: 8
   medianWidth: 2
-  medianHeight: 1
+  medianHeight: 0.8
   shoulderWidth: 1.5
   guardrailOffset: 10.5
-  guardrailHeight: 1.1
+  guardrailHeight: 0.8
   guardrailThickness: 0.5
   lineWidth: 0.3
   roadHeight: 0.03
