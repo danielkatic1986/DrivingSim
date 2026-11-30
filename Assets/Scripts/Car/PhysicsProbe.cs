@@ -34,6 +34,13 @@ public class PhysicsProbe : MonoBehaviour
                   $"vel={Fmt(rb.linearVelocity)} angVel={Fmt(rb.angularVelocity)} " +
                   $"tilt={Vector3.Angle(Vector3.up, transform.up):F1}");
 
+        // Orijentacija modela (interijer/karoserija) - jesu li naopako?
+        var interior = transform.Find("Interior");
+        var exterior = transform.Find("Exterior");
+        Debug.Log($"[PROBE]   modeli: interior={(interior ? Up(interior) : "nema")} " +
+                  $"exterior={(exterior ? Up(exterior) : "nema")} rootUp={Up(transform)} " +
+                  $"localPos ext={(exterior ? exterior.localPosition.ToString("F2") : "-")}");
+
         if (contacts.Length > 0)
         {
             Debug.Log($"[PROBE]   kontakti: {contacts}");
@@ -61,4 +68,7 @@ public class PhysicsProbe : MonoBehaviour
     }
 
     static string Fmt(Vector3 v) => $"({v.x:F2},{v.y:F2},{v.z:F2})";
+
+    // Kut između "gore" osi objekta i svjetske vertikale (0 = uspravno, 180 = naopako).
+    static string Up(Transform t) => $"{Vector3.Angle(t.up, Vector3.up):F0}deg";
 }
