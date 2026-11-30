@@ -28,8 +28,8 @@ Transform:
   m_GameObject: {fileID: 264165588618191506}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.5, z: 0}
-  m_LocalScale: {x: 1.8, y: 0.6, z: 4.5}
+  m_LocalPosition: {x: 0, y: 0.28, z: 0}
+  m_LocalScale: {x: 1.84, y: 0.8, z: 4.72}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 193265783940007334}
@@ -140,7 +140,7 @@ Transform:
   m_GameObject: {fileID: 363726075956973236}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0.7071068, w: 0.7071068}
-  m_LocalPosition: {x: -0.75, y: 0, z: -1.3}
+  m_LocalPosition: {x: -0.82, y: 0, z: -1.38}
   m_LocalScale: {x: 0.55, y: 0.1, z: 0.55}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -245,7 +245,7 @@ Transform:
   m_GameObject: {fileID: 1372253400374599184}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0.7071068, w: 0.7071068}
-  m_LocalPosition: {x: 0.75, y: 0, z: 1.3}
+  m_LocalPosition: {x: 0.82, y: 0, z: 1.38}
   m_LocalScale: {x: 0.55, y: 0.1, z: 0.55}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -350,7 +350,7 @@ Transform:
   m_GameObject: {fileID: 1400818026742428326}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0.7071068, w: 0.7071068}
-  m_LocalPosition: {x: -0.75, y: 0, z: 1.3}
+  m_LocalPosition: {x: -0.82, y: 0, z: 1.38}
   m_LocalScale: {x: 0.55, y: 0.1, z: 0.55}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -453,7 +453,7 @@ Transform:
   m_GameObject: {fileID: 1954153290023761598}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0.75, y: 0, z: -1.3}
+  m_LocalPosition: {x: -0.82, y: 0, z: -1.38}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -468,7 +468,7 @@ WheelCollider:
   m_GameObject: {fileID: 1954153290023761598}
   serializedVersion: 2
   m_Center: {x: 0, y: 0, z: 0}
-  m_Radius: 0.28
+  m_Radius: 0.32
   m_SuspensionSpring:
     spring: 35000
     damper: 4500
@@ -524,7 +524,7 @@ Transform:
   m_GameObject: {fileID: 3929779086047995030}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0.75, y: 0, z: -1.3}
+  m_LocalPosition: {x: 0.82, y: 0, z: -1.38}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -539,7 +539,7 @@ WheelCollider:
   m_GameObject: {fileID: 3929779086047995030}
   serializedVersion: 2
   m_Center: {x: 0, y: 0, z: 0}
-  m_Radius: 0.28
+  m_Radius: 0.32
   m_SuspensionSpring:
     spring: 35000
     damper: 4500
@@ -597,7 +597,7 @@ Transform:
   m_GameObject: {fileID: 4243062547483096600}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0.7071068, w: 0.7071068}
-  m_LocalPosition: {x: 0.75, y: 0, z: -1.3}
+  m_LocalPosition: {x: 0.82, y: 0, z: -1.38}
   m_LocalScale: {x: 0.55, y: 0.1, z: 0.55}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -700,7 +700,7 @@ Transform:
   m_GameObject: {fileID: 4620677962268004515}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0.75, y: 0, z: 1.3}
+  m_LocalPosition: {x: -0.82, y: 0, z: 1.38}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -715,7 +715,7 @@ WheelCollider:
   m_GameObject: {fileID: 4620677962268004515}
   serializedVersion: 2
   m_Center: {x: 0, y: 0, z: 0}
-  m_Radius: 0.28
+  m_Radius: 0.32
   m_SuspensionSpring:
     spring: 35000
     damper: 4500
@@ -812,7 +812,7 @@ Camera:
     height: 1
   near clip plane: 0.05
   far clip plane: 1000
-  field of view: 45
+  field of view: 60
   orthographic: 0
   orthographic size: 5
   m_Depth: 0
@@ -964,15 +964,25 @@ MonoBehaviour:
   frontRight: {fileID: 2592719270409571617}
   rearLeft: {fileID: 6553224791617537500}
   rearRight: {fileID: 4520833140830857311}
-  motorTorque: 2500
-  brakeTorque: 2500
-  maxSteerAngle: 55
-  steerSpeed: 120
-  maxSpeed: 55
-  steerReductionSpeed: 28
-  highSpeedSteerFactor: 0.35
-  centerOfMassDrop: 0.8
-  antiRollForce: 9000
+  motorTorque: 1000
+  brakeTorque: 3000
+  maxSteerAngle: 38
+  steerSpeed: 140
+  steerReturnSpeedFactor: 1.8
+  maxSpeed: 48
+  steerReductionSpeed: 22
+  highSpeedSteerFactor: 0.3
+  dragCoefficient: 0.6
+  downforceCoefficient: 2
+  engineBrakeFactor: 0.03
+  reverseTorqueFactor: 0.5
+  maxReverseSpeed: 8
+  handbrakeTorque: 4000
+  centerOfMassDrop: 0.55
+  antiRollForce: 7000
+  autoResetWhenFlipped: 1
+  autoResetDelay: 2.5
+  flipSpeedThreshold: 3
   wfcGenerator: {fileID: 0}
   highwayGenerator: {fileID: 0}
   spawnRideHeight: 1
@@ -990,14 +1000,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Cockpit
   car: {fileID: 9161795629242567092}
   mount: {fileID: 3115080110415108040}
-  wheelLocalPos: {x: -0.06, y: -0.22, z: 0.5}
-  wheelTilt: 65
-  wheelRadius: 0.1
-  rimThickness: 0.12
-  steerToWheel: 9
-  dashLocalPos: {x: 0, y: -0.24, z: 0.55}
-  dashSize: {x: 1.3, y: 0.08, z: 0.2}
-  interiorColor: {r: 0.6026166, g: 0.6026166, b: 0.6981132, a: 1}
+  steerToWheel: 5
 --- !u!114 &1106183163994911871
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1005,7 +1008,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 8217666828570251620}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 6c5b786715bcc48849c503c2026d4041, type: 3}
   m_Name: 
@@ -1040,7 +1043,7 @@ Transform:
   m_GameObject: {fileID: 8643362626107558102}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0.75, y: 0, z: 1.3}
+  m_LocalPosition: {x: 0.82, y: 0, z: 1.38}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1055,7 +1058,7 @@ WheelCollider:
   m_GameObject: {fileID: 8643362626107558102}
   serializedVersion: 2
   m_Center: {x: 0, y: 0, z: 0}
-  m_Radius: 0.28
+  m_Radius: 0.32
   m_SuspensionSpring:
     spring: 35000
     damper: 4500

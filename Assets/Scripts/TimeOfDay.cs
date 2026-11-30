@@ -37,6 +37,9 @@ public class TimeOfDay : MonoBehaviour
     float timeOfDay;
     bool wasNight;
 
+    // Trenutni sat u danu (0-24), npr. za sat na ekranu u autu.
+    public float CurrentHour => timeOfDay * 24f;
+
     void Start()
     {
         sun = GetComponent<Light>();

@@ -95,19 +95,21 @@ public class HighwayGenerator : MonoBehaviour
     [Tooltip("Širina medijane (m).")]
     public float medianWidth = 2f;
     [Tooltip("Visina betonske medijane (bloka) (m).")]
-    public float medianHeight = 1f;
+    public float medianHeight = 0.8f;
     [Tooltip("Širina pločnika (ramena) uz rub ceste (m).")]
     public float shoulderWidth = 1.5f;
     [Tooltip("Udaljenost ograde od centra ceste (m).")]
     public float guardrailOffset = 10.5f;
     [Tooltip("Visina ograde - cvrsti betonski zid (m).")]
-    public float guardrailHeight = 1.1f;
+    public float guardrailHeight = 0.8f;
     [Tooltip("Debljina ograde (m).")]
     public float guardrailThickness = 0.5f;
     [Tooltip("Širina bijele crte (m).")]
     public float lineWidth = 0.3f;
     [Tooltip("Visina asfalta (m).")]
     public float roadHeight = 0.03f;
+    [Tooltip("Koliko se trava (tlo) širi od ograde prema van (m). Drži tlo ispod pejzaža i kuća.")]
+    public float grassWidth = 80f;
 
     [Header("Putanja")]
     [Tooltip("Razmak točaka centrline (m).")]
@@ -138,6 +140,8 @@ public class HighwayGenerator : MonoBehaviour
     [Header("Spawn")]
     [Tooltip("Pomak desno od centra ceste za spawn (m). 6.25 = desna sjeverna traka.")]
     public float spawnLaneOffset = 6.25f;
+    [Tooltip("Na kojem koraku putanje auto počinje. Mora biti > 0 da cesta postoji i IZA auta (inače stražnji kotači vise u praznini).")]
+    public int spawnPathIndex = 12;
 
     [Header("Pejzaž")]
     [Tooltip("Prefabovi drveća koji se stavljaju uz cestu (deterministički nasumično).")]
@@ -170,7 +174,115 @@ public class HighwayGenerator : MonoBehaviour
     Dictionary<int, GameObject> chunks = new Dictionary<int, GameObject>();
 
     public Vector3 SpawnPoint { get; private set; }
+
+    // Zakret generatora oko osi Y (rad) - za pretvorbu smjera putanje u svjetski.
+    float WorldYawRad => transform.eulerAngles.y * Mathf.Deg2Rad;
     public float SpawnHeading { get; private set; }
+
+    // ------------------------------------------------------------------
+    // Trake (javni API za promet i bilježenje podataka)
+    // Cesta je 2+2: po dvije trake u svakom smjeru, razdvojene medijanom.
+    //   traka 0 = desna unutarnja, 1 = desna vanjska (+ smjer putanje)
+    //   traka 2 = lijeva unutarnja, 3 = lijeva vanjska (- smjer putanje)
+    // ------------------------------------------------------------------
+    public const int LanesPerDirection = 2;
+    public int LaneCount => LanesPerDirection * 2;
+
+    // Širina jedne trake (m) - od ruba medijane do ruba asfalta, podijeljeno na 2.
+    public float LaneWidth => (roadHalfWidth - medianWidth * 0.5f) / LanesPerDirection;
+
+    // Koliko je ruta trenutno dugačka (m) - krajevi se generiraju tijekom vožnje.
+    public float PathLength => Mathf.Max(0, path.Count - 1) * stepLength;
+
+    // +1 = vozi u smjeru putanje, -1 = suprotni smjer.
+    public int GetLaneDirection(int lane) => lane < LanesPerDirection ? 1 : -1;
+
+    // Pomak sredine trake od centra ceste (m). Predznak prati GetLaneDirection.
+    public float GetLaneOffset(int lane)
+    {
+        int idx = Mathf.Clamp(lane % LanesPerDirection, 0, LanesPerDirection - 1); // 0 = unutarnja
+        float inner = medianWidth * 0.5f;
+        float offset = inner + LaneWidth * (idx + 0.5f);
+        return GetLaneDirection(lane) * offset;
+    }
+
+    // Točka na sredini trake za (indeks koraka putanje, t 0..1 unutar koraka).
+    public bool TryGetLanePoint(int index, float t, int lane, out Vector3 pos, out float headingRad)
+    {
+        if (!TryGetPathPoint(index, t, out Vector3 center, out headingRad))
+        {
+            pos = Vector3.zero;
+            return false;
+        }
+        Vector3 right = new Vector3(Mathf.Cos(headingRad), 0f, -Mathf.Sin(headingRad));
+        pos = center + right * GetLaneOffset(lane);
+        pos.y = transform.position.y + roadHeight; // vozila stoje na asfaltu, ne na sredini putanje
+        return true;
+    }
+
+    // Isto, ali po prijeđenoj udaljenosti (m) od početka rute - praktičnije za promet.
+    public bool TryGetLanePointByDistance(float distance, int lane, out Vector3 pos, out float headingRad)
+    {
+        float steps = Mathf.Max(0f, distance) / stepLength;
+        int index = Mathf.FloorToInt(steps);
+        return TryGetLanePoint(index, steps - index, lane, out pos, out headingRad);
+    }
+
+    // Točka i smjer centra ceste (bez pomaka trake).
+    public bool TryGetPathPoint(int index, float t, out Vector3 pos, out float headingRad)
+    {
+        pos = Vector3.zero;
+        headingRad = 0f;
+        if (path.Count == 0) return false;
+
+        index = Mathf.Clamp(index, 0, path.Count - 1);
+        HighwayPathPoint a = path[index];
+        HighwayPathPoint b = path[Mathf.Min(index + 1, path.Count - 1)];
+        float u = Mathf.Clamp01(t);
+
+        pos = Vector3.Lerp(a.pos, b.pos, u);
+        float aDeg = a.headingRad * Mathf.Rad2Deg;
+        float bDeg = b.headingRad * Mathf.Rad2Deg;
+        headingRad = Mathf.LerpAngle(aDeg, bDeg, u) * Mathf.Deg2Rad;
+
+        // Putanja je u lokalnom prostoru generatora - van dajemo svjetske koordinate.
+        pos = transform.TransformPoint(pos);
+        headingRad += WorldYawRad;
+        return true;
+    }
+
+    // Indeks koraka najbliži zadanoj svjetskoj poziciji (grubo + fino pretraživanje
+    // cijele rute - ruta raste tijekom vožnje, pa se ne smije tražiti samo lokalno).
+    public int GetNearestPathIndex(Vector3 worldPos)
+    {
+        if (path.Count == 0) return 0;
+        worldPos = transform.InverseTransformPoint(worldPos);   // putanja je u lokalnom prostoru
+
+        int best = 0;
+        float bestDist = float.MaxValue;
+        int stride = Mathf.Max(1, path.Count / 256); // ~256 uzoraka preko cijele rute
+        for (int i = 0; i < path.Count; i += stride)
+        {
+            float d = FlatSqrDistance(path[i].pos, worldPos);
+            if (d < bestDist) { bestDist = d; best = i; }
+        }
+
+        int from = Mathf.Max(0, best - stride);
+        int to = Mathf.Min(path.Count - 1, best + stride);
+        for (int i = from; i <= to; i++)
+        {
+            float d = FlatSqrDistance(path[i].pos, worldPos);
+            if (d < bestDist) { bestDist = d; best = i; }
+        }
+        return best;
+    }
+
+    static float FlatSqrDistance(Vector3 a, Vector3 b)
+    {
+        float dx = a.x - b.x;
+        float dz = a.z - b.z;
+        return dx * dx + dz * dz;
+    }
 
     void Awake()
     {
@@ -191,9 +303,13 @@ public class HighwayGenerator : MonoBehaviour
 
         EnsurePath(0);
 
-        Vector3 right = new Vector3(Mathf.Cos(start.headingRad), 0f, -Mathf.Sin(start.headingRad));
-        SpawnPoint = start.pos + right * spawnLaneOffset;
-        SpawnHeading = start.headingRad;
+        // Auto ne smije stajati na samom početku ceste - inače su stražnji kotači iza
+        // prvog segmenta, u praznini, i auto se prevrne čim krene.
+        int spawnIdx = Mathf.Clamp(spawnPathIndex, 0, path.Count - 1);
+        HighwayPathPoint spawnStep = path[spawnIdx];
+        Vector3 right = new Vector3(Mathf.Cos(spawnStep.headingRad), 0f, -Mathf.Sin(spawnStep.headingRad));
+        SpawnPoint = transform.TransformPoint(spawnStep.pos + right * spawnLaneOffset);
+        SpawnHeading = spawnStep.headingRad + WorldYawRad;
 
         var wfc = GetComponent<WFCTileGenerator>();
         if (wfc != null)
@@ -204,7 +320,7 @@ public class HighwayGenerator : MonoBehaviour
     {
         if (viewer == null) return;
 
-        viewerIdx = FindNearest(viewerIdx, viewer.position);
+        viewerIdx = FindNearest(viewerIdx, transform.InverseTransformPoint(viewer.position));
         EnsurePath(viewerIdx);
         UpdateChunks();
     }
@@ -339,19 +455,21 @@ public class HighwayGenerator : MonoBehaviour
         var houseRoofs = new HighwayMeshBuilder();
         var houseDoors = new HighwayMeshBuilder();
         var houseWindows = new HighwayMeshBuilder();
+        var ground = new HighwayMeshBuilder();
 
         var go = new GameObject("HighwayChunk_" + chunkIndex);
         go.transform.SetParent(transform, false);
 
         for (int i = i0; i < i1; i++)
         {
-            AddSegment(road, shoulders, median, guard, lines, walls, slab, i);
+            AddSegment(road, shoulders, median, guard, lines, walls, slab, ground, i);
             AddScenery(go, houseWalls, houseRoofs, houseDoors, houseWindows, i);
             AddBarrierColliders(go, i);
         }
 
-        AttachMesh(go, "Road", road, roadMaterial, true);
-        AttachMesh(go, "Shoulders", shoulders, concreteMaterial, true);
+        AttachMesh(go, "Ground", ground, grassMaterial, false);
+        AttachMesh(go, "Road", road, roadMaterial, false);
+        AttachMesh(go, "Shoulders", shoulders, concreteMaterial, false);
         AttachMesh(go, "Median", median, concreteMaterial, false);
         AttachMesh(go, "Guard", guard, concreteMaterial, false);
         AttachMesh(go, "Lines", lines, lineMaterial, false);
@@ -378,7 +496,7 @@ public class HighwayGenerator : MonoBehaviour
             go.AddComponent<MeshCollider>().sharedMesh = mesh;
     }
 
-    void AddSegment(HighwayMeshBuilder road, HighwayMeshBuilder shoulders, HighwayMeshBuilder median, HighwayMeshBuilder guard, HighwayMeshBuilder lines, HighwayMeshBuilder walls, HighwayMeshBuilder slab, int i)
+    void AddSegment(HighwayMeshBuilder road, HighwayMeshBuilder shoulders, HighwayMeshBuilder median, HighwayMeshBuilder guard, HighwayMeshBuilder lines, HighwayMeshBuilder walls, HighwayMeshBuilder slab, HighwayMeshBuilder ground, int i)
     {
         HighwayPathPoint p0 = path[i];
         HighwayPathPoint p1 = path[i + 1];
@@ -391,6 +509,11 @@ public class HighwayGenerator : MonoBehaviour
 
         // Asfalt (2+2 trake).
         AddStrip(road, p0, p1, r0, r1, -roadHalfWidth, roadHalfWidth, h, false);
+
+        // Tlo (trava) iza ograda - bez njega svijet izvan ceste nema podlogu.
+        float groundInner = guardrailOffset + guardrailThickness * 0.5f;
+        AddStrip(ground, p0, p1, r0, r1, groundInner, grassWidth, -0.05f, false);
+        AddStrip(ground, p0, p1, r0, r1, -grassWidth, -groundInner, -0.05f, false);
 
         // Pločnici (ramena) uz oba ruba ceste.
         float shw = roadHalfWidth + shoulderWidth;
@@ -408,10 +531,18 @@ public class HighwayGenerator : MonoBehaviour
         AddGuard(guard, p0, p1, r0, r1, guardrailOffset, guardrailHeight);
         AddGuard(guard, p0, p1, r0, r1, -guardrailOffset, guardrailHeight);
 
-        // Bijele crte - razdvajaju dvije trake u svakom smjeru.
-        float laneLineOffset = (roadHalfWidth + mw) * 0.5f;
-        AddLine(lines, p0, p1, r0, r1, laneLineOffset, h + 0.02f);
-        AddLine(lines, p0, p1, r0, r1, -laneLineOffset, h + 0.02f);
+        // Rubne crte (pune) uz vanjski rub asfalta - vozač vidi gdje prestaje cesta.
+        float edgeOffset = roadHalfWidth - 0.25f;
+        AddLine(lines, p0, p1, r0, r1, edgeOffset, h + 0.02f);
+        AddLine(lines, p0, p1, r0, r1, -edgeOffset, h + 0.02f);
+
+        // Srednja crta između dvije trake u smjeru - isprekidana (10 m crta, 5 m razmak).
+        float laneLineOffset = medianWidth * 0.5f + LaneWidth;
+        if (i % 3 != 2)
+        {
+            AddLine(lines, p0, p1, r0, r1, laneLineOffset, h + 0.02f);
+            AddLine(lines, p0, p1, r0, r1, -laneLineOffset, h + 0.02f);
+        }
 
         // Tunel: tamni zidovi + ploča iznad + portal na ulazu/izlazu.
         // Tunelski zidovi imaju normalu prema UNUTRA (tunelu) da se vide iznutra.
@@ -474,21 +605,29 @@ public class HighwayGenerator : MonoBehaviour
         float heading = p0.headingRad;
         float segLen = stepLength + 1f; // +1 preklapanje - bez pukotina
 
+        // Površina ceste (asfalt + pločnik) kao BoxCollider. Tanki MeshCollider je znao
+        // propustiti kotače i jitterati; box je stabilan i jeftin za WheelCollidere.
+        float surfaceHalf = guardrailOffset + 0.5f;
+        AddBarrierBox(chunk, mid, heading, new Vector3(surfaceHalf * 2f, 0.2f, segLen), 0f, roadHeight - 0.2f, "RoadSurface");
+
         AddBarrierBox(chunk, mid, heading, new Vector3(medianWidth + 0.2f, medianHeight, segLen), 0f);
         AddBarrierBox(chunk, mid, heading, new Vector3(guardrailThickness, guardrailHeight, segLen), guardrailOffset);
         AddBarrierBox(chunk, mid, heading, new Vector3(guardrailThickness, guardrailHeight, segLen), -guardrailOffset);
     }
 
-    void AddBarrierBox(GameObject chunk, Vector3 mid, float headingRad, Vector3 size, float offset)
+    void AddBarrierBox(GameObject chunk, Vector3 mid, float headingRad, Vector3 size, float offset, float yBottom = 0f, string goName = "Barrier")
     {
         Vector3 r = new Vector3(Mathf.Cos(headingRad), 0f, -Mathf.Sin(headingRad));
         Vector3 pos = mid + r * offset;
-        pos.y += size.y * 0.5f; // box sjedne na tlo (0..height), inače centriran na y=0 -> pola ukopan, auto preskoči
+        pos.y = yBottom + size.y * 0.5f; // donji rub boxa je na yBottom, inače centriran na y=0 -> pola ukopan
 
-        var go = new GameObject("Barrier");
+        // Lokalne koordinate (kao i meshevi ceste i zidova). Generator ne mora biti u
+        // ishodištu svijeta - npr. objekt "World" u sceni je na (0.5, 0, 0.5); sa
+        // svjetskim koordinatama collider je bio pola metra pored vidljivog zida.
+        var go = new GameObject(goName);
         go.transform.SetParent(chunk.transform, false);
-        go.transform.position = pos;
-        go.transform.rotation = Quaternion.Euler(0f, headingRad * Mathf.Rad2Deg, 0f);
+        go.transform.localPosition = pos;
+        go.transform.localRotation = Quaternion.Euler(0f, headingRad * Mathf.Rad2Deg, 0f);
         go.transform.localScale = size;
         go.AddComponent<BoxCollider>(); // BoxCollider 1,1,1 * localScale = veličina
     }
