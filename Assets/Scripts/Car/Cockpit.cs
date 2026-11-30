@@ -25,6 +25,10 @@ public class Cockpit : MonoBehaviour
 
     [Tooltip("Korekcija orijentacije modela interijera ako FBX nije dobro uvezen (stupnjevi).")]
     public Vector3 interiorEulerOffset = Vector3.zero;
+    [Tooltip("Orijentacija modela interijera (stupnjevi) - podesi tipkama 7/8 u Play modeu.")]
+    public Vector3 interiorEuler = new Vector3(0f, 0f, 0f);
+    [Tooltip("Orijentacija vanjske karoserije (stupnjevi) - podesi tipkama 9/0 u Play modeu.")]
+    public Vector3 exteriorEuler = new Vector3(-90f, 0f, 0f);
     [Tooltip("Uključi ako je volan na suprotnoj strani od vozača (model uvezen zrcaljen).")]
     public bool mirrorInterior = false;
     [Tooltip("Isto za vanjsku karoseriju, ako je auto zrcaljen izvana.")]
@@ -145,8 +149,32 @@ public class Cockpit : MonoBehaviour
         if (kb.commaKey.wasPressedThisFrame) eyePitch += 1f;
         if (kb.periodKey.wasPressedThisFrame) eyePitch -= 1f;
 
+        if (kb.digit7Key.wasPressedThisFrame) interiorEuler.x -= 90f;
+        if (kb.digit8Key.wasPressedThisFrame) interiorEuler.x += 90f;
+        if (kb.digit9Key.wasPressedThisFrame) exteriorEuler.x -= 90f;
+        if (kb.digit0Key.wasPressedThisFrame) exteriorEuler.x += 90f;
+
+        ApplyModelRotations();
+
         if (kb.pKey.wasPressedThisFrame)
-            Debug.Log($"[Cockpit] POGLED eye=({eyeLocalPos.x:F3}, {eyeLocalPos.y:F3}, {eyeLocalPos.z:F3}) pitch={eyePitch:F1}");
+            Debug.Log($"[Cockpit] POGLED eye=({eyeLocalPos.x:F3}, {eyeLocalPos.y:F3}, {eyeLocalPos.z:F3}) " +
+                      $"pitch={eyePitch:F1} interiorEuler={interiorEuler} exteriorEuler={exteriorEuler}");
+    }
+
+    Transform interiorRoot;
+    Transform exteriorRoot;
+
+    public void ApplyModelRotations()
+    {
+        if (interiorRoot != null) interiorRoot.localRotation = Quaternion.Euler(interiorEuler);
+        if (exteriorRoot != null)
+        {
+            exteriorRoot.localRotation = Quaternion.Euler(exteriorEuler);
+            Bounds b = TrafficCarFactory.LocalBounds(exteriorRoot.gameObject, car.transform);
+            Vector3 p = Vector3.zero;
+            p.y = -b.min.y;
+            exteriorRoot.localPosition = p;
+        }
     }
 
     void ApplyCameraPose()
@@ -166,9 +194,10 @@ public class Cockpit : MonoBehaviour
 
         var interior = Instantiate(interiorPrefab, car.transform);
         interior.name = "Interior";
+        interiorRoot = interior.transform;
         interior.transform.localPosition = Vector3.zero;
-        interior.transform.localRotation = Quaternion.Euler(interiorEulerOffset);
-        bool interiorOk = AlignInterior(interior);
+        interior.transform.localRotation = Quaternion.Euler(interiorEuler);
+        bool interiorOk = true;
         if (mirrorInterior)
         {
             interior.transform.localScale = new Vector3(-1f, 1f, 1f);
@@ -193,8 +222,12 @@ public class Cockpit : MonoBehaviour
         {
             var exterior = Instantiate(exteriorPrefab, car.transform);
             exterior.name = "Exterior";
+            exteriorRoot = exterior.transform;
             exterior.transform.localPosition = Vector3.zero;
-            AlignExterior(exterior);
+            exterior.transform.localRotation = Quaternion.Euler(exteriorEuler);
+            // spusti model tako da kotači budu na razini ceste
+            Bounds eb = TrafficCarFactory.LocalBounds(exterior, car.transform);
+            exterior.transform.localPosition -= Vector3.up * eb.min.y;
 
             var trafficMats = new TrafficCarFactory.Materials
             {
