@@ -332,26 +332,16 @@ public class Cockpit : MonoBehaviour
         }
     }
 
-    // Stara kocka karoserije se sakrije, a collider zamijeni pravim gabaritom.
+    // Stara kocka karoserije se samo VIZUALNO sakrije - njezin collider ostaje
+    // netaknut jer je s njim fizika auta dokazano stabilna. Dodavanje novog
+    // collidera na korijen unosilo je dodatne kontakte i prevrtalo vozilo.
     void ReplaceLegacyBody()
     {
         var body = car.transform.Find("Body");
-        if (body != null)
-        {
-            var rend = body.GetComponent<Renderer>();
-            if (rend != null) rend.enabled = false;
-            var col = body.GetComponent<Collider>();
-            if (col != null) col.enabled = false;
-        }
+        if (body == null) return;
 
-        if (car.GetComponent<BoxCollider>() == null)
-        {
-            var box = car.gameObject.AddComponent<BoxCollider>();
-            // Donji rub na 0.35 m - iznad ceste (0.03) da podvozje ne "sjeda" na asfalt
-            // i ne prevrće auto; gornji dio pokriva kabinu (sudari s drugim vozilima).
-            box.center = new Vector3(0f, 1.00f, 0f);
-            box.size = new Vector3(1.72f, 0.86f, 4.50f);
-        }
+        var rend = body.GetComponent<Renderer>();
+        if (rend != null) rend.enabled = false;
     }
 
     void CreateInteriorLight()

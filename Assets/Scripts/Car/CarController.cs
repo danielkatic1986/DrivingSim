@@ -172,7 +172,9 @@ public class CarController : MonoBehaviour
     {
         WheelCollider w = frontLeft != null ? frontLeft : rearLeft;
         if (w == null) return spawnRideHeight;
-        return w.radius + w.suspensionDistance * 0.6f;
+        // Malo iznad ravnotežnog položaja: auto se spusti 5-10 cm i sjedne na
+        // ovjes, umjesto da se odmah nađe stisnut u podlogu.
+        return w.radius + w.suspensionDistance + 0.10f;
     }
 
     // Ako auto izgubi tlo ispod svih kotača dok stoji (zaglavi u collideru ceste),
@@ -200,10 +202,10 @@ public class CarController : MonoBehaviour
         // ostati u nakrivljenom vozilu). Ne diramo tijekom sudara/okretanja.
         float tilt = Vector3.Angle(transform.up, Vector3.up);
         bool spinning = rb.angularVelocity.magnitude > 1.5f;
-        if (tilt > 25f && !spinning)
+        if (tilt > 35f && !spinning)
         {
             tiltTime += Time.deltaTime;
-            if (tiltTime > 1.2f)
+            if (tiltTime > 2f)
             {
                 RecoverToRoad($"vozilo je bilo nakrivljeno {tilt:F0} stupnjeva");
                 tiltTime = 0f;
