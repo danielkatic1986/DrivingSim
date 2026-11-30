@@ -533,10 +533,38 @@ def build_truck(mats, spec):
         (0.0, trailer_y, sill + 0.55 + trailer_h * 0.5),
         mats["cargo"], root, bevel=0.06,
     )
-    # donji rub prikolice (tamna traka) + stražnja vrata
+    # donji rub prikolice (tamna traka)
     box("TrailerRail", (W * 1.01, trailer_len, 0.18), (0.0, trailer_y, sill + 0.62), mats["trim"], root)
-    box("TrailerDoorSeam", (0.02, 0.02, trailer_h * 0.9),
-        (0.0, rear_y - 0.02, sill + 0.55 + trailer_h * 0.5), mats["trim"], root)
+    # bočni rub (gornji) - daje prikolici okvir
+    box("TrailerTopRail", (W * 1.005, trailer_len, 0.10),
+        (0.0, trailer_y, sill + 0.55 + trailer_h - 0.05), mats["trim"], root)
+
+    # ---- stražnja vrata prikolice (dvoja vrata s okomitim šipkama) ----
+    door_z = sill + 0.55 + trailer_h * 0.5
+    door_h = trailer_h * 0.92
+    rear_face = rear_y - 0.012
+    box("TrailerDoorPanel", (W * 0.97, 0.03, door_h), (0.0, rear_face, door_z), mats["cargo"], root)
+    for x in (-W * 0.28, 0.0, W * 0.28):
+        box("TrailerDoorSeam", (0.03, 0.02, door_h), (x, rear_face - 0.015, door_z), mats["trim"], root)
+    for x in (-W * 0.14, W * 0.14):
+        box("TrailerDoorBar", (0.05, 0.03, door_h * 0.95), (x, rear_face - 0.03, door_z), mats["rim"], root)
+        box("TrailerDoorHandle", (0.06, 0.05, 0.14), (x, rear_face - 0.06, door_z - door_h * 0.30),
+            mats["rim"], root)
+    # gornja i donja letva vrata
+    box("TrailerDoorTop", (W * 0.99, 0.05, 0.07), (0.0, rear_face - 0.02, door_z + door_h * 0.5), mats["trim"], root)
+    box("TrailerDoorBottom", (W * 0.99, 0.05, 0.07), (0.0, rear_face - 0.02, door_z - door_h * 0.5), mats["trim"], root)
+
+    # ---- stražnja zaštitna greda (underride guard) + blatobrani ----
+    box("UnderrideBar", (W * 0.92, 0.12, 0.16), (0.0, rear_y + 0.02, 0.50), mats["trim"], root)
+    for x in (-W * 0.36, -W * 0.12, W * 0.12, W * 0.36):
+        box("UnderrideStrut", (0.08, 0.08, 0.42), (x, rear_y + 0.02, 0.26), mats["trim"], root)
+    for sign in (-1, 1):
+        box("Mudflap", (0.34, 0.04, 0.34), (sign * (hw - 0.20), rear_y + 0.34, 0.20),
+            mats["trim"], root)
+    # bočna zaštita (skirt) između osovina
+    for sign in (-1, 1):
+        box("SideSkirt", (0.03, 3.4, 0.55), (sign * (hw + 0.01), trailer_y - 0.6, sill + 0.10),
+            mats["trim"], root)
 
     # Šasija (okvir između kabine i prikolice) i spremnik goriva.
     rail_start = cab_y + cab_len * 0.5          # iza kabine
@@ -552,6 +580,12 @@ def build_truck(mats, spec):
     box("Grille", (W * 0.62, 0.04, 0.30), (0.0, front_y + 0.02, sill + cab_h * 0.34), mats["trim"], root)
     box("PlateFront", (0.44, 0.03, 0.11), (0.0, front_y + 0.02, sill + 0.36), mats["plate"], root)
     make_lights(root, mats, W, front_y + 0.01, rear_y - 0.01, sill + 0.30, size=0.30)
+    # stražnja svjetlosna grupa ispod vrata prikolice
+    for sign in (-1, 1):
+        x = sign * W * 0.40
+        box("LightRearLow", (0.28, 0.05, 0.12), (x, rear_y - 0.02, 0.72), mats["tail"], root)
+        box("LightRearAmber", (0.14, 0.05, 0.12), (x + sign * W * 0.11, rear_y - 0.02, 0.72), mats["plate"], root)
+        box("LightRearWhite", (0.14, 0.05, 0.12), (x - sign * W * 0.11, rear_y - 0.02, 0.72), mats["plate"], root)
     make_mirrors(root, mats, hw, cab_front + 1.45, cab_top - 0.35)
 
     make_wheel_arches(root, mats, hw, spec["wheel_r"], spec["axle_y"])

@@ -121,7 +121,7 @@ public static class TrafficCarFactory
     // Blender izvozi model u svojim osima (duljina po Y, gore po Z). Unity očekuje
     // duljinu po Z i gore po Y, pa model zna doći "na nosu". Ovdje to prepoznajemo
     // po dimenzijama i automatski ispravljamo - neovisno o postavkama izvoza.
-    static void AlignModel(GameObject visual, float yawOffset)
+    public static void AlignModel(GameObject visual, float yawOffset)
     {
         visual.transform.localRotation = Quaternion.Euler(0f, yawOffset, 0f);
 
@@ -184,7 +184,7 @@ public static class TrafficCarFactory
 
     // Blender materijali ("Body", "Glass", "Tyre", ...) mapiraju se na zajedničke
     // URP materijale, pa boja karoserije i dalje dolazi iz palete.
-    static void ApplyImportedMaterials(GameObject visual, Material bodyMaterial, Materials shared)
+    public static void ApplyImportedMaterials(GameObject visual, Material bodyMaterial, Materials shared)
     {
         foreach (var rend in visual.GetComponentsInChildren<Renderer>(true))
         {

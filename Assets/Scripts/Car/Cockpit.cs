@@ -1,41 +1,68 @@
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
-// Placeholder interijer kokpita: instrumentna ploča + volan, građeni iz koda
-// kao djeca "mount" transforma (CockpitCam). Volan je prsten (torus, s rupom) +
-// glava + šipke, rotira se po kutu skretanja iz CarController-a. Pravi 3D
-// model kasnije zamijeni vizuale - logika (rotacija, reference) ostaje.
+// Kokpit igračevog vozila.
+//
+// Učitava dva modela iz Resources (napravljena u Blenderu, Tools/blender):
+//   PlayerCar/Interior - instrumentna ploča, volan, sjedala, stupovi, krov...
+//   Traffic/Sedan      - vanjska karoserija (auto mora izgledati normalno i izvana)
+//
+// Postavlja kameru vozača na visinu očiju, animira volan po kutu skretanja i
+// kazaljku brzinomjera po brzini. Ako modela nema, gradi jednostavan interijer
+// iz primitiva da igra ostane igriva.
 public class Cockpit : MonoBehaviour
 {
-    [Tooltip("Auto s fizikom - čita kut skretanja. Ako prazno, traži na roditelju.")]
+    [Tooltip("Auto s fizikom - čita kut skretanja i brzinu. Ako prazno, traži na roditelju.")]
     public CarController car;
-    [Tooltip("Roditelj interijera. Ako prazno, auto nađe CockpitCam (kamera u djeci).")]
+    [Tooltip("Kamera vozača (CockpitCam). Ako prazno, traži kameru u djeci.")]
     public Transform mount;
 
+    [Header("Modeli (Resources)")]
+    public string interiorResource = "PlayerCar/Interior";
+    public string exteriorResource = "Traffic/Sedan";
+
+    [Tooltip("Korekcija orijentacije modela interijera ako FBX nije dobro uvezen (stupnjevi).")]
+    public Vector3 interiorEulerOffset = Vector3.zero;
+
+    [Header("Vozač")]
+    [Tooltip("Položaj očiju vozača u lokalnom prostoru auta (lijevi volan: x je negativan).")]
+    public Vector3 eyeLocalPos = new Vector3(-0.36f, 1.15f, 0.05f);
+    [Tooltip("Nagib kamere prema dolje (stupnjevi).")]
+    public float eyePitch = 4f;
+    [Tooltip("Sakrij staru kocku karoserije i zamijeni collider.")]
+    public bool replaceLegacyBody = true;
+    [Tooltip("Dodaj blago svjetlo u kabini (vidljivost instrumenata noću).")]
+    public bool interiorLight = true;
+
     [Header("Volan")]
-    [Tooltip("Pozicija volana relativno na mount (naprijed +Z, dolje -Y).")]
-    public Vector3 wheelLocalPos = new Vector3(0f, -0.2f, 0.5f);
-    [Tooltip("Nagib stupa volana unatrag (stupnjevi od vodoravne).")]
-    public float wheelTilt = 70f;
-    [Tooltip("Polumjer volana (m).")]
-    public float wheelRadius = 0.14f;
-    [Tooltip("Debljina obruča volana, kao udio polumjera (0-0.5).")]
-    [Range(0.03f, 0.3f)]
-    public float rimThickness = 0.12f;
-    [Tooltip("Koliko se volan okrene po 1° skretanja kotača (prijenosni omjer).")]
-    public float steerToWheel = 9f;
+    [Tooltip("Koliko se volan okrene po 1° skretanja kotača.")]
+    public float steerToWheel = 10f;
+    [Tooltip("Ako se volan vrti u krivom smjeru, postavi -1.")]
+    public float wheelSign = 1f;
 
-    [Header("Instrumentna ploča")]
-    public Vector3 dashLocalPos = new Vector3(0f, -0.24f, 0.55f);
-    public Vector3 dashSize = new Vector3(1.3f, 0.08f, 0.2f);
+    [Header("Kazaljka brzinomjera")]
+    public float needleMaxAngle = 240f;
+    public float needleMaxSpeed = 200f;
+    [Tooltip("Ako kazaljka ide u krivom smjeru, postavi na 1.")]
+    public float needleSign = -1f;
 
-    [Header("Izgled")]
-    public Color interiorColor = new Color(0.1f, 0.1f, 0.12f);
+    [Header("Boje")]
+    public Color bodyColor = new Color(0.13f, 0.20f, 0.34f);
+    public Color interiorColor = new Color(0.085f, 0.085f, 0.095f);
 
-    Transform wheelPivot;   // nagib + rotacija volana
-    Transform wheelVisual;  // jedinični volan (major radius = 1), skalira se po wheelRadius
-    Transform dash;
-    Quaternion wheelBaseRot;
-    Material mat;
+    Transform steeringWheel;
+    Transform speedNeedle;
+    Quaternion wheelBaseRot = Quaternion.identity;
+    bool usingModel;
+
+    readonly List<Material> ownedMaterials = new List<Material>();
+    Material bodyMat, interiorMat, softMat, chromeMat, tyreMat, glassMat, screenMat, gaugeMat, needleMat, plateMat;
+    GameObject interiorLightGo;
+
+    // Rezervni interijer iz primitiva.
+    Transform fallbackDash, fallbackWheelPivot, fallbackWheelVisual;
+    Quaternion fallbackWheelRot = Quaternion.identity;
 
     void Start()
     {
@@ -46,75 +73,209 @@ public class Cockpit : MonoBehaviour
             mount = cam != null ? cam.transform : transform;
         }
         if (car == null)
-            Debug.LogWarning("Cockpit: nema CarController reference - volan se neće rotirati.");
+            Debug.LogWarning("Cockpit: nema CarController reference - volan i kazaljka se neće kretati.");
 
-        BuildDashboard();
-        BuildWheel();
+        BuildMaterials();
+        ApplyCameraPose();
+
+        usingModel = BuildFromModels();
+        if (!usingModel)
+        {
+            Debug.LogWarning("Cockpit: modeli nisu pronađeni u Resources - koristim jednostavan interijer.");
+            BuildFallback();
+        }
     }
 
     void Update()
     {
-        if (mat != null) mat.color = interiorColor;
+        ApplyCameraPose();
 
-        if (dash != null)
+        if (car == null) return;
+
+        if (usingModel)
         {
-            dash.localPosition = dashLocalPos;
-            dash.localScale = dashSize;
+            if (steeringWheel != null)
+                steeringWheel.localRotation = wheelBaseRot *
+                    Quaternion.Euler(0f, 0f, -car.SteerAngle * steerToWheel * wheelSign);
+
+            if (speedNeedle != null)
+            {
+                float t = Mathf.Clamp01(car.SpeedKmh / Mathf.Max(1f, needleMaxSpeed));
+                speedNeedle.localRotation = Quaternion.Euler(0f, t * needleMaxAngle * needleSign, 0f);
+            }
         }
-        if (wheelPivot != null)
+        else
         {
-            wheelPivot.localPosition = wheelLocalPos;
-            if (wheelVisual != null) wheelVisual.localScale = Vector3.one * wheelRadius;
-            // Volan se vrti oko stupa (lokalni Y pivota) suprotno kutu kotača.
-            float wheelAngle = car != null ? -car.SteerAngle * steerToWheel : 0f;
-            wheelPivot.localRotation = wheelBaseRot * Quaternion.Euler(0f, wheelAngle, 0f);
+            if (fallbackDash != null)
+                fallbackDash.localPosition = new Vector3(0f, eyeLocalPos.y - 0.22f, eyeLocalPos.z + 0.55f);
+
+            if (fallbackWheelPivot != null)
+                fallbackWheelPivot.localRotation = fallbackWheelRot *
+                    Quaternion.Euler(0f, -car.SteerAngle * steerToWheel * wheelSign, 0f);
         }
     }
 
-    void BuildDashboard()
+    void ApplyCameraPose()
     {
-        dash = MakePrimitive(PrimitiveType.Cube, "Dashboard");
-        dash.SetParent(mount, false);   // bez ovog ploča ostane na svjetskom ishodištu!
-        dash.localPosition = dashLocalPos;
-        dash.localScale = dashSize;
+        if (mount == null) return;
+        mount.localPosition = eyeLocalPos;
+        mount.localRotation = Quaternion.Euler(eyePitch, 0f, 0f);
     }
 
-    void BuildWheel()
+    // ------------------------------------------------------------------
+    // Modeli iz Blendera
+    // ------------------------------------------------------------------
+    bool BuildFromModels()
     {
-        // Pivot: nagnut unatrag - njegov lokalni Y je os stupa (rupa volana).
-        wheelPivot = new GameObject("WheelPivot").transform;
-        wheelPivot.SetParent(mount, false);
-        wheelBaseRot = Quaternion.Euler(wheelTilt, 0f, 0f);
+        var interiorPrefab = Resources.Load<GameObject>(interiorResource);
+        if (interiorPrefab == null) return false;
 
-        // Jedinični volan (major radius = 1) -> cijeli se skalira po wheelRadius.
-        wheelVisual = new GameObject("WheelVisual").transform;
-        wheelVisual.SetParent(wheelPivot, false);
+        var interior = Instantiate(interiorPrefab, car.transform);
+        interior.name = "Interior";
+        interior.transform.localPosition = Vector3.zero;
+        interior.transform.localRotation = Quaternion.Euler(interiorEulerOffset);
+        MapInteriorMaterials(interior.transform);
 
-        // Obruč = prsten (torus) u XZ ravnini, rupa po Y. Ima šupljinu u sredini.
-        var rim = new GameObject("WheelRim");
-        rim.transform.SetParent(wheelVisual, false);
-        rim.AddComponent<MeshFilter>().sharedMesh = BuildTorus(1f, rimThickness, 28, 12);
-        Paint(rim.AddComponent<MeshRenderer>());
+        steeringWheel = FindDeep(interior.transform, "SteeringWheel");
+        if (steeringWheel != null) wheelBaseRot = steeringWheel.localRotation;
+        speedNeedle = FindDeep(interior.transform, "SpeedNeedle");
 
-        // Glavčina u sredini (tanki disk).
-        var hub = MakePrimitive(PrimitiveType.Cylinder, "WheelHub");
-        hub.SetParent(wheelVisual, false);
-        hub.localScale = new Vector3(0.35f, 0.04f, 0.35f);
-
-        // Prečke: 3 tanke grede od glavčine do obruča (kut 90/210/330 = donja + dvije gornje).
-        for (int i = 0; i < 3; i++)
+        var exteriorPrefab = Resources.Load<GameObject>(exteriorResource);
+        if (exteriorPrefab != null)
         {
-            var spoke = MakePrimitive(PrimitiveType.Cube, "WheelSpoke");
-            spoke.SetParent(wheelVisual, false);
-            spoke.localScale = new Vector3(0.9f, 0.05f, 0.09f);
-            spoke.localPosition = Vector3.zero;
-            spoke.localRotation = Quaternion.Euler(0f, 90f + i * 120f, 0f);
+            var exterior = Instantiate(exteriorPrefab, car.transform);
+            exterior.name = "Exterior";
+            exterior.transform.localPosition = Vector3.zero;
+            // Model dolazi u Blenderovim osima - poravnamo ga isto kao prometna vozila.
+            TrafficCarFactory.AlignModel(exterior, 0f);
+
+            var trafficMats = new TrafficCarFactory.Materials
+            {
+                wheel = tyreMat,
+                hub = chromeMat,
+                glass = glassMat,          // prozirno, da se iz kabine vidi van
+                chassis = interiorMat,
+                cargo = plateMat,
+                plate = plateMat,
+                headlight = chromeMat,
+                taillight = chromeMat,
+            };
+            TrafficCarFactory.ApplyImportedMaterials(exterior, bodyMat, trafficMats);
+            HideModelWheels(exterior);     // kotače animira WheelVisual na auto-prefabu
+        }
+
+        if (replaceLegacyBody) ReplaceLegacyBody();
+        if (interiorLight) CreateInteriorLight();
+        return true;
+    }
+
+    // Model sadrži vlastite kotače; vizualne kotače ionako vrti WheelVisual.
+    static void HideModelWheels(GameObject exterior)
+    {
+        foreach (var r in exterior.GetComponentsInChildren<Renderer>(true))
+        {
+            string n = r.gameObject.name.ToLowerInvariant();
+            if (n.Contains("tyre") || n.Contains("tire") || n.Contains("hub") || n.Contains("rim"))
+                r.enabled = false;
         }
     }
 
-    // Torus mesh: prsten u XZ ravnini (rupa po Y osi). major = polumjer prstena,
-    // minor = debljina cijevi (udio majora).
-    Mesh BuildTorus(float major, float minor, int majorSeg, int minorSeg)
+    // Stara kocka karoserije se sakrije, a collider zamijeni pravim gabaritom.
+    void ReplaceLegacyBody()
+    {
+        var body = car.transform.Find("Body");
+        if (body != null)
+        {
+            var rend = body.GetComponent<Renderer>();
+            if (rend != null) rend.enabled = false;
+            var col = body.GetComponent<Collider>();
+            if (col != null) col.enabled = false;
+        }
+
+        if (car.GetComponent<BoxCollider>() == null)
+        {
+            var box = car.gameObject.AddComponent<BoxCollider>();
+            box.center = new Vector3(0f, 0.68f, 0f);
+            box.size = new Vector3(1.86f, 1.32f, 4.72f);
+        }
+    }
+
+    void CreateInteriorLight()
+    {
+        if (interiorLightGo != null) return;
+        interiorLightGo = new GameObject("InteriorLight");
+        interiorLightGo.transform.SetParent(car.transform, false);
+        interiorLightGo.transform.localPosition = new Vector3(0f, 1.25f, 0.10f);
+
+        var light = interiorLightGo.AddComponent<Light>();
+        light.type = LightType.Point;
+        light.range = 3.6f;
+        light.intensity = 0.75f;
+        light.color = new Color(1f, 0.95f, 0.88f);
+        light.shadows = LightShadows.None;
+    }
+
+    // Materijali interijera mapiraju se po imenu iz Blenderovog izvoza.
+    void MapInteriorMaterials(Transform root)
+    {
+        foreach (var rend in root.GetComponentsInChildren<Renderer>(true))
+        {
+            var src = rend.sharedMaterial;
+            if (src == null) continue;
+            string n = src.name.ToLowerInvariant();
+
+            Material target =
+                n.Contains("interiorsoft") ? softMat :
+                n.Contains("interior") ? interiorMat :
+                n.Contains("chrome") ? chromeMat :
+                n.Contains("screen") ? screenMat :
+                n.Contains("gauge") ? gaugeMat :
+                n.Contains("needle") ? needleMat :
+                n.Contains("light") ? screenMat :
+                n.Contains("bodyouter") ? bodyMat : null;
+
+            if (target != null) rend.sharedMaterial = target;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Rezervni interijer (ako modela nema)
+    // ------------------------------------------------------------------
+    void BuildFallback()
+    {
+        fallbackDash = MakePrimitive(PrimitiveType.Cube, "FallbackDashboard");
+        fallbackDash.localScale = new Vector3(1.4f, 0.10f, 0.22f);
+
+        fallbackWheelPivot = new GameObject("FallbackWheelPivot").transform;
+        fallbackWheelPivot.SetParent(mount, false);
+        fallbackWheelPivot.localPosition = new Vector3(-0.36f, -0.22f, 0.5f);
+        fallbackWheelRot = Quaternion.Euler(65f, 0f, 0f);
+        fallbackWheelPivot.localRotation = fallbackWheelRot;
+
+        fallbackWheelVisual = new GameObject("FallbackWheelVisual").transform;
+        fallbackWheelVisual.SetParent(fallbackWheelPivot, false);
+        fallbackWheelVisual.localScale = Vector3.one * 0.17f;
+
+        var rim = new GameObject("FallbackWheelRim");
+        rim.transform.SetParent(fallbackWheelVisual, false);
+        rim.AddComponent<MeshFilter>().sharedMesh = BuildTorus(1f, 0.12f, 24, 10);
+        var rend2 = rim.AddComponent<MeshRenderer>();
+        rend2.sharedMaterial = chromeMat;
+    }
+
+    Transform MakePrimitive(PrimitiveType type, string name)
+    {
+        var go = GameObject.CreatePrimitive(type);
+        go.name = name;
+        var col = go.GetComponent<Collider>();
+        if (col != null) Destroy(col);
+        go.transform.SetParent(mount, false);
+        var rend = go.GetComponent<Renderer>();
+        if (rend != null) rend.sharedMaterial = interiorMat;
+        return go.transform;
+    }
+
+    static Mesh BuildTorus(float major, float minor, int majorSeg, int minorSeg)
     {
         int stride = minorSeg + 1;
         var verts = new Vector3[(majorSeg + 1) * stride];
@@ -148,33 +309,69 @@ public class Cockpit : MonoBehaviour
         return mesh;
     }
 
-    // Primitiv bez collidera (da ne dira fiziku auta), obojan interiorColor-om.
-    Transform MakePrimitive(PrimitiveType type, string name)
+    // ------------------------------------------------------------------
+    // Materijali
+    // ------------------------------------------------------------------
+    void BuildMaterials()
     {
-        var go = GameObject.CreatePrimitive(type);
-        go.name = name;
-        var col = go.GetComponent<Collider>();
-        if (col != null) Destroy(col);
-        Paint(go.GetComponent<Renderer>());
-        return go.transform;
+        bodyMat = Lit("Cockpit", bodyColor, metallic: 0.55f, smoothness: 0.72f);
+        interiorMat = Lit("CockpitInterior", interiorColor, smoothness: 0.15f);
+        softMat = Lit("CockpitSoft", new Color(0.115f, 0.115f, 0.125f), smoothness: 0.08f);
+        chromeMat = Lit("CockpitChrome", new Color(0.72f, 0.74f, 0.77f), metallic: 0.9f, smoothness: 0.8f);
+        tyreMat = Lit("CockpitTyre", new Color(0.05f, 0.05f, 0.055f), smoothness: 0.1f);
+        screenMat = Lit("CockpitScreen", new Color(0.03f, 0.05f, 0.08f), emission: new Color(0.12f, 0.38f, 0.6f));
+        gaugeMat = Lit("CockpitGauge", new Color(0.03f, 0.03f, 0.04f), smoothness: 0.3f);
+        needleMat = Lit("CockpitNeedle", new Color(0.85f, 0.15f, 0.10f), emission: new Color(0.9f, 0.12f, 0.05f));
+        plateMat = Lit("CockpitPlate", new Color(0.92f, 0.92f, 0.90f), smoothness: 0.3f);
+        glassMat = TransparentLit(new Color(0.55f, 0.65f, 0.72f, 0.16f));
     }
 
-    // Zajednički materijal (jedan za sve dijelove interijera) - boja live-podesiva.
-    void Paint(Renderer rend)
+    Material Lit(string name, Color color, float metallic = 0f, float smoothness = 0.45f, Color? emission = null)
     {
-        if (rend == null) return;
-        if (mat == null)
+        var shader = Shader.Find("Universal Render Pipeline/Lit");
+        if (shader == null) shader = Shader.Find("Standard");
+        var mat = new Material(shader) { name = name, color = color };
+        if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
+        if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+        else if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", smoothness);
+        if (emission.HasValue && mat.HasProperty("_EmissionColor"))
         {
-            var shader = Shader.Find("Universal Render Pipeline/Lit");
-            mat = shader != null ? new Material(shader) : rend.material;
-            mat.color = interiorColor;
+            mat.EnableKeyword("_EMISSION");
+            mat.SetColor("_EmissionColor", emission.Value);
         }
-        rend.sharedMaterial = mat;
+        ownedMaterials.Add(mat);
+        return mat;
     }
 
-    // Runtime materijal se ne čisti sam - uništi ga da ne leaka do scene unload.
+    // Prozirno staklo (URP Lit, transparentan surface type).
+    Material TransparentLit(Color color)
+    {
+        var mat = Lit("CockpitGlass", color, smoothness: 0.95f);
+        mat.SetOverrideTag("RenderType", "Transparent");
+        mat.SetFloat("_Surface", 1f);                                  // 0 = opaque, 1 = transparent
+        mat.SetFloat("_Blend", 0f);                                    // alpha blending
+        mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+        mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+        mat.SetFloat("_ZWrite", 0f);
+        mat.SetFloat("_AlphaClip", 0f);
+        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        mat.DisableKeyword("_ALPHATEST_ON");
+        mat.renderQueue = (int)RenderQueue.Transparent;
+        return mat;
+    }
+
+    static Transform FindDeep(Transform root, string name)
+    {
+        if (root.name == name) return root;
+        foreach (var t in root.GetComponentsInChildren<Transform>(true))
+            if (t.name == name) return t;
+        return null;
+    }
+
     void OnDestroy()
     {
-        if (mat != null) Destroy(mat);
+        foreach (var m in ownedMaterials)
+            if (m != null) Destroy(m);
+        ownedMaterials.Clear();
     }
 }
