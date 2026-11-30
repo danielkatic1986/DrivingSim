@@ -258,12 +258,15 @@ public class Cockpit : MonoBehaviour
 
         interior.transform.localRotation = best;
 
+        // Granice mjerimo PRIJE zrcaljenja - ono ne mijenja gabarite, a nakon
+        // promjene scale-a transformacije još nisu osvježene (mjerenje bi dalo 0).
+        Bounds ib = TrafficCarFactory.LocalBounds(interior, car.transform);
+
         // Ako je volan na desnoj strani (a vozač sjedi lijevo), model je uvezen
         // zrcaljen - zrcalimo ga po X osi da vozač ima volan ispred sebe.
-        var checkWheel = FindDeep(interior.transform, "SteeringWheel");
-        if (checkWheel != null)
+        if (wheel != null)
         {
-            Vector3 wp = car.transform.InverseTransformPoint(checkWheel.position);
+            Vector3 wp = car.transform.InverseTransformPoint(wheel.position);
             if (wp.x > 0.05f || mirrorInterior)
             {
                 interior.transform.localScale = new Vector3(-1f, 1f, 1f);
@@ -271,7 +274,6 @@ public class Cockpit : MonoBehaviour
             }
         }
 
-        Bounds ib = TrafficCarFactory.LocalBounds(interior, car.transform);
         Debug.Log($"[Cockpit] interijer: rot={best.eulerAngles} volan={bestPos} " +
                   $"granice sirina={ib.size.x:F2} visina={ib.size.y:F2} duljina={ib.size.z:F2} " +
                   $"yMin={ib.min.y:F2}");
