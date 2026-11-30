@@ -176,6 +176,106 @@ public class HighwayGenerator : MonoBehaviour
     public Vector3 SpawnPoint { get; private set; }
     public float SpawnHeading { get; private set; }
 
+    // ------------------------------------------------------------------
+    // Trake (javni API za promet i bilježenje podataka)
+    // Cesta je 2+2: po dvije trake u svakom smjeru, razdvojene medijanom.
+    //   traka 0 = desna unutarnja, 1 = desna vanjska (+ smjer putanje)
+    //   traka 2 = lijeva unutarnja, 3 = lijeva vanjska (- smjer putanje)
+    // ------------------------------------------------------------------
+    public const int LanesPerDirection = 2;
+    public int LaneCount => LanesPerDirection * 2;
+
+    // Širina jedne trake (m) - od ruba medijane do ruba asfalta, podijeljeno na 2.
+    public float LaneWidth => (roadHalfWidth - medianWidth * 0.5f) / LanesPerDirection;
+
+    // Koliko je ruta trenutno dugačka (m) - krajevi se generiraju tijekom vožnje.
+    public float PathLength => Mathf.Max(0, path.Count - 1) * stepLength;
+
+    // +1 = vozi u smjeru putanje, -1 = suprotni smjer.
+    public int GetLaneDirection(int lane) => lane < LanesPerDirection ? 1 : -1;
+
+    // Pomak sredine trake od centra ceste (m). Predznak prati GetLaneDirection.
+    public float GetLaneOffset(int lane)
+    {
+        int idx = Mathf.Clamp(lane % LanesPerDirection, 0, LanesPerDirection - 1); // 0 = unutarnja
+        float inner = medianWidth * 0.5f;
+        float offset = inner + LaneWidth * (idx + 0.5f);
+        return GetLaneDirection(lane) * offset;
+    }
+
+    // Točka na sredini trake za (indeks koraka putanje, t 0..1 unutar koraka).
+    public bool TryGetLanePoint(int index, float t, int lane, out Vector3 pos, out float headingRad)
+    {
+        if (!TryGetPathPoint(index, t, out Vector3 center, out headingRad))
+        {
+            pos = Vector3.zero;
+            return false;
+        }
+        Vector3 right = new Vector3(Mathf.Cos(headingRad), 0f, -Mathf.Sin(headingRad));
+        pos = center + right * GetLaneOffset(lane);
+        pos.y = roadHeight; // vozila stoje na asfaltu, ne na sredini putanje
+        return true;
+    }
+
+    // Isto, ali po prijeđenoj udaljenosti (m) od početka rute - praktičnije za promet.
+    public bool TryGetLanePointByDistance(float distance, int lane, out Vector3 pos, out float headingRad)
+    {
+        float steps = Mathf.Max(0f, distance) / stepLength;
+        int index = Mathf.FloorToInt(steps);
+        return TryGetLanePoint(index, steps - index, lane, out pos, out headingRad);
+    }
+
+    // Točka i smjer centra ceste (bez pomaka trake).
+    public bool TryGetPathPoint(int index, float t, out Vector3 pos, out float headingRad)
+    {
+        pos = Vector3.zero;
+        headingRad = 0f;
+        if (path.Count == 0) return false;
+
+        index = Mathf.Clamp(index, 0, path.Count - 1);
+        HighwayPathPoint a = path[index];
+        HighwayPathPoint b = path[Mathf.Min(index + 1, path.Count - 1)];
+        float u = Mathf.Clamp01(t);
+
+        pos = Vector3.Lerp(a.pos, b.pos, u);
+        float aDeg = a.headingRad * Mathf.Rad2Deg;
+        float bDeg = b.headingRad * Mathf.Rad2Deg;
+        headingRad = Mathf.LerpAngle(aDeg, bDeg, u) * Mathf.Deg2Rad;
+        return true;
+    }
+
+    // Indeks koraka najbliži zadanoj svjetskoj poziciji (grubo + fino pretraživanje
+    // cijele rute - ruta raste tijekom vožnje, pa se ne smije tražiti samo lokalno).
+    public int GetNearestPathIndex(Vector3 worldPos)
+    {
+        if (path.Count == 0) return 0;
+
+        int best = 0;
+        float bestDist = float.MaxValue;
+        int stride = Mathf.Max(1, path.Count / 256); // ~256 uzoraka preko cijele rute
+        for (int i = 0; i < path.Count; i += stride)
+        {
+            float d = FlatSqrDistance(path[i].pos, worldPos);
+            if (d < bestDist) { bestDist = d; best = i; }
+        }
+
+        int from = Mathf.Max(0, best - stride);
+        int to = Mathf.Min(path.Count - 1, best + stride);
+        for (int i = from; i <= to; i++)
+        {
+            float d = FlatSqrDistance(path[i].pos, worldPos);
+            if (d < bestDist) { bestDist = d; best = i; }
+        }
+        return best;
+    }
+
+    static float FlatSqrDistance(Vector3 a, Vector3 b)
+    {
+        float dx = a.x - b.x;
+        float dz = a.z - b.z;
+        return dx * dx + dz * dz;
+    }
+
     void Awake()
     {
         chunkSize = Mathf.Max(1, Mathf.RoundToInt(chunkLength / stepLength));
@@ -423,10 +523,18 @@ public class HighwayGenerator : MonoBehaviour
         AddGuard(guard, p0, p1, r0, r1, guardrailOffset, guardrailHeight);
         AddGuard(guard, p0, p1, r0, r1, -guardrailOffset, guardrailHeight);
 
-        // Bijele crte - razdvajaju dvije trake u svakom smjeru.
-        float laneLineOffset = (roadHalfWidth + mw) * 0.5f;
-        AddLine(lines, p0, p1, r0, r1, laneLineOffset, h + 0.02f);
-        AddLine(lines, p0, p1, r0, r1, -laneLineOffset, h + 0.02f);
+        // Rubne crte (pune) uz vanjski rub asfalta - vozač vidi gdje prestaje cesta.
+        float edgeOffset = roadHalfWidth - 0.25f;
+        AddLine(lines, p0, p1, r0, r1, edgeOffset, h + 0.02f);
+        AddLine(lines, p0, p1, r0, r1, -edgeOffset, h + 0.02f);
+
+        // Srednja crta između dvije trake u smjeru - isprekidana (10 m crta, 5 m razmak).
+        float laneLineOffset = medianWidth * 0.5f + LaneWidth;
+        if (i % 3 != 2)
+        {
+            AddLine(lines, p0, p1, r0, r1, laneLineOffset, h + 0.02f);
+            AddLine(lines, p0, p1, r0, r1, -laneLineOffset, h + 0.02f);
+        }
 
         // Tunel: tamni zidovi + ploča iznad + portal na ulazu/izlazu.
         // Tunelski zidovi imaju normalu prema UNUTRA (tunelu) da se vide iznutra.
