@@ -28,13 +28,15 @@ public class Cockpit : MonoBehaviour
 
     [Header("Vozač")]
     [Tooltip("Položaj očiju vozača u lokalnom prostoru auta (lijevi volan: x je negativan).")]
-    public Vector3 eyeLocalPos = new Vector3(-0.36f, 1.15f, 0.05f);
+    public Vector3 eyeLocalPos = new Vector3(-0.36f, 1.18f, -0.11f);
     [Tooltip("Nagib kamere prema dolje (stupnjevi).")]
     public float eyePitch = 4f;
     [Tooltip("Sakrij staru kocku karoserije i zamijeni collider.")]
     public bool replaceLegacyBody = true;
     [Tooltip("Dodaj blago svjetlo u kabini (vidljivost instrumenata noću).")]
     public bool interiorLight = true;
+    [Tooltip("Sakrij stakla vanjske karoserije - iz kabine se gleda direktno van (bez plavog sloja).")]
+    public bool hideExteriorGlass = true;
 
     [Header("Volan")]
     [Tooltip("Koliko se volan okrene po 1° skretanja kotača.")]
@@ -198,6 +200,7 @@ public class Cockpit : MonoBehaviour
             };
             TrafficCarFactory.ApplyImportedMaterials(exterior, bodyMat, trafficMats);
             HideModelWheels(exterior);     // kotače animira WheelVisual na auto-prefabu
+            if (hideExteriorGlass) HideRenderersWithMaterial(exterior, glassMat);
 
         }
 
@@ -287,6 +290,12 @@ public class Cockpit : MonoBehaviour
                   $"visina={bestBounds.size.y:F2} duljina={bestBounds.size.z:F2} (penalty={bestPenalty:F2})");
     }
 
+    static void HideRenderersWithMaterial(GameObject model, Material material)
+    {
+        foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+            if (r.sharedMaterial == material) r.enabled = false;
+    }
+
     // Model sadrži vlastite kotače; vizualne kotače ionako vrti WheelVisual.
     static void HideModelWheels(GameObject exterior)
     {
@@ -327,8 +336,8 @@ public class Cockpit : MonoBehaviour
 
         var light = interiorLightGo.AddComponent<Light>();
         light.type = LightType.Point;
-        light.range = 3.6f;
-        light.intensity = 0.75f;
+        light.range = 4.5f;
+        light.intensity = 0.14f;
         light.color = new Color(1f, 0.95f, 0.88f);
         light.shadows = LightShadows.None;
     }
@@ -442,6 +451,9 @@ public class Cockpit : MonoBehaviour
     void BuildMaterials()
     {
         bodyMat = Lit("Cockpit", bodyColor, metallic: 0.55f, smoothness: 0.72f);
+        // Dvostrano sjenčanje: iz kabine se vide unutarnje plohe karoserije (inače "propadne" bok).
+        if (bodyMat.HasProperty("_Cull")) bodyMat.SetFloat("_Cull", 0f);   // 0 = Off = double sided
+        bodyMat.doubleSidedGI = true;
         interiorMat = Lit("CockpitInterior", interiorColor, smoothness: 0.15f);
         softMat = Lit("CockpitSoft", new Color(0.115f, 0.115f, 0.125f), smoothness: 0.08f);
         chromeMat = Lit("CockpitChrome", new Color(0.72f, 0.74f, 0.77f), metallic: 0.9f, smoothness: 0.8f);
