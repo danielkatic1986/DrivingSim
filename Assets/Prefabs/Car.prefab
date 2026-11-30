@@ -964,17 +964,17 @@ MonoBehaviour:
   frontRight: {fileID: 2592719270409571617}
   rearLeft: {fileID: 6553224791617537500}
   rearRight: {fileID: 4520833140830857311}
-  motorTorque: 900
+  motorTorque: 1000
   brakeTorque: 3000
   maxSteerAngle: 38
   steerSpeed: 140
   steerReturnSpeedFactor: 1.8
-  maxSpeed: 42
+  maxSpeed: 48
   steerReductionSpeed: 22
   highSpeedSteerFactor: 0.3
-  dragCoefficient: 4.5
+  dragCoefficient: 1.6
   downforceCoefficient: 2
-  engineBrakeFactor: 0.08
+  engineBrakeFactor: 0.05
   reverseTorqueFactor: 0.5
   maxReverseSpeed: 8
   handbrakeTorque: 4000

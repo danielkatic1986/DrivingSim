@@ -24,7 +24,7 @@ public class CarController : MonoBehaviour
 
     [Header("Vožnja")]
     [Tooltip("Maksimalni okretni moment motora (Nm) po pogonskom kotaču.")]
-    public float motorTorque = 900f;
+    public float motorTorque = 1000f;
     [Tooltip("Maksimalna sila kočnice (Nm) po kotaču.")]
     public float brakeTorque = 3000f;
     [Tooltip("Maksimalni kut skretanja prednjih kotača (stupnjevi).")]
@@ -34,7 +34,7 @@ public class CarController : MonoBehaviour
     [Tooltip("Koliko brže se volan vraća u sredinu kad se tipka otpusti.")]
     public float steerReturnSpeedFactor = 1.8f;
     [Tooltip("Maksimalna brzina naprijed (m/s) - motor tu priguši, limiter sprječava tunneling kroz zidove.")]
-    public float maxSpeed = 42f;
+    public float maxSpeed = 48f;
     [Tooltip("Pri ovoj brzini (m/s) skretanje je svedeno na highSpeedSteerFactor - protiv prevrtanja u zavoju.")]
     public float steerReductionSpeed = 22f;
     [Tooltip("Udio punog kuta skretanja pri velikoj brzini (0-1). Manje = stabilnije.")]
@@ -43,12 +43,12 @@ public class CarController : MonoBehaviour
 
     [Header("Otpor i prislanjanje")]
     [Tooltip("Otpor zraka (N po (m/s)^2). Veće = auto sporije ubrzava i prirodnije usporava kad pustiš gas.")]
-    public float dragCoefficient = 4.5f;
+    public float dragCoefficient = 1.6f;
     [Tooltip("Downforce (N po (m/s)^2) - gura auto na cestu pri velikoj brzini, sprječava proklizavanje u zavoju.")]
     public float downforceCoefficient = 2.0f;
     [Tooltip("Kočenje motorom kad su sve tipke otpuštene, kao udio pune kočnice.")]
     [Range(0f, 0.5f)]
-    public float engineBrakeFactor = 0.08f;
+    public float engineBrakeFactor = 0.05f;
 
     [Header("Rikverc i ručna kočnica")]
     [Tooltip("Udio okretnog momenta dostupan u rikvercu.")]
@@ -239,12 +239,13 @@ public class CarController : MonoBehaviour
         ApplyAntiRoll(rearLeft, rearRight);
     }
 
-    // Okretni moment motora pada s brzinom (kao kod pravog motora). Nikad nije nula
-    // da auto može održavati brzinu, ali pri maxSpeed praktički samo održava.
+    // Okretni moment motora pada s brzinom (kao kod pravog motora), ali ne prebrzo -
+    // auto mora bez problema držati 140-160 km/h. Pri maxSpeed ostaje 60% momenta,
+    // a tvrdi limiter u FixedUpdate-u je taj koji stvarno zaustavlja ubrzavanje.
     float PowerFactor(float forwardSpeed)
     {
         float t = Mathf.Clamp01(Mathf.Max(0f, forwardSpeed) / maxSpeed);
-        return Mathf.Lerp(0.15f, 1f, 1f - t);
+        return Mathf.Lerp(0.6f, 1f, 1f - t);
     }
 
     // Kočnica je slabija pri maloj brzini (nema blokiranja kotača i "zabadanja"),
