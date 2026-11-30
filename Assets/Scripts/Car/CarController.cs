@@ -65,6 +65,11 @@ public class CarController : MonoBehaviour
     [Tooltip("Jakost anti-roll bara (N) - gura kotač s manjom kompresijom dolje, drži auto ravno u zavoju. 0 = isključeno.")]
     public float antiRollForce = 7000f;
 
+    [Header("Stabilnost karoserije")]
+    [Tooltip("Zamrzni naginjanje i propinjanje - vozilo se ne može prevrnuti (samo skreće). " +
+             "Preporučeno za istraživačke sesije: vožnja ostaje stabilna i nakon sudara.")]
+    public bool freezeTilt = true;
+
     [Header("Sudari")]
     [Tooltip("Najmanja relativna brzina (m/s) koja se broji kao sudar s drugim vozilom.")]
     public float crashSpeedThreshold = 3f;
@@ -110,6 +115,12 @@ public class CarController : MonoBehaviour
     {
         rb = GetComponent<Rigidbody>();
         rb.centerOfMass += Vector3.down * centerOfMassDrop;
+
+        if (freezeTilt)
+        {
+            // Karoserija se ne može prevrnuti ni propeti - samo zakretati oko Y osi.
+            rb.constraints |= RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
+        }
 
         if (highwayGenerator != null)
         {
