@@ -30,10 +30,17 @@ public static class TrafficCarFactory
         var root = new GameObject(name);
         root.transform.SetParent(parent, false);
 
+        // Dinamičko tijelo s masom (ne kinematičko!) - tako sudar s igračem djeluje
+        // realno: auto se može gurnuti, a igrač ne dobije beskonačan impuls.
+        // Y i nagib su zamrznuti da vozilo ostane na cesti i uspravno.
         var rb = root.AddComponent<Rigidbody>();
-        rb.isKinematic = true;              // prometom upravlja skripta, ne fizika
+        rb.mass = 1200f;
+        rb.isKinematic = false;
         rb.interpolation = RigidbodyInterpolation.Interpolate;
         rb.useGravity = false;
+        rb.constraints = RigidbodyConstraints.FreezePositionY
+                       | RigidbodyConstraints.FreezeRotationX
+                       | RigidbodyConstraints.FreezeRotationZ;
 
         // Glavni collider (za sudare s igračem) - karoserija.
         var box = root.AddComponent<BoxCollider>();

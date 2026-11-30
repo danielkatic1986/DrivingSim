@@ -24,6 +24,10 @@ public class TrafficVehicle : MonoBehaviour
     [Tooltip("Vremenski razmak do vozila ispred (s) - razmak raste s brzinom.")]
     public float timeGap = 1.4f;
 
+    [Header("Sudari")]
+    [Tooltip("Koliko dugo nakon sudara fizika preuzima vozilo (s) prije nego se vrati u traku.")]
+    public float stunDuration = 1.2f;
+
     // Geometrija (postavlja TrafficCarFactory) - za senzor i razmake.
     float length = 4.5f;
     float width = 1.8f;
@@ -59,6 +63,7 @@ public class TrafficVehicle : MonoBehaviour
         direction = highway.GetLaneDirection(lane);
         speed = targetSpeed;
 
+        if (rb == null) rb = GetComponent<Rigidbody>();
         ApplyPose();
     }
 
@@ -70,32 +75,70 @@ public class TrafficVehicle : MonoBehaviour
             return;
 
         float yaw = heading * Mathf.Rad2Deg + (direction < 0 ? 180f : 0f);
-        transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
+        Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
+
+        transform.SetPositionAndRotation(pos, rot);
+        if (rb != null)
+        {
+            rb.position = pos;
+            rb.rotation = rot;
+            rb.linearVelocity = Vector3.zero;
+            rb.angularVelocity = Vector3.zero;
+        }
     }
 
     void FixedUpdate()
     {
-        if (highway == null) return;
+        if (highway == null || rb == null) return;
 
         float dt = Time.fixedDeltaTime;
-        UpdateSpeed(dt);
 
+        // Nakon sudara fizika preuzima vozilo (gurne ga, zavrti) - ne diramo je dok
+        // ne prođe stunDuration, a zatim se vozilo samo vrati u svoju traku.
+        if (IsStunned)
+        {
+            speed = Mathf.MoveTowards(speed, 0f, maxBrake * dt);
+            return;
+        }
+
+        UpdateSpeed(dt);
         distance += speed * direction * dt;
 
-        if (highway.TryGetLanePointByDistance(distance, lane, out Vector3 pos, out float heading))
-        {
-            float yaw = heading * Mathf.Rad2Deg + (direction < 0 ? 180f : 0f);
-            if (rb != null && rb.isKinematic)
-            {
-                rb.MovePosition(pos);
-                rb.MoveRotation(Quaternion.Euler(0f, yaw, 0f));
-            }
-            else
-            {
-                transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
-            }
-        }
+        if (!highway.TryGetLanePointByDistance(distance, lane, out Vector3 target, out float heading))
+            return;
+
+        // Referentni sustav trake u smjeru vožnje.
+        Vector3 laneDir = new Vector3(Mathf.Sin(heading), 0f, Mathf.Cos(heading)) * direction;
+        Vector3 laneRight = new Vector3(Mathf.Cos(heading), 0f, -Mathf.Sin(heading));
+
+        // Koliko smo odmaknuti od točke trake -> bočna i uzdužna korekcija.
+        Vector3 error = rb.position - target;
+        error.y = 0f;
+        float lateral = Vector3.Dot(error, laneRight);
+        float longitudinal = Vector3.Dot(error, laneDir);
+
+        Vector3 velocity = laneDir * speed
+                         + laneRight * Mathf.Clamp(-lateral * 2f, -6f, 6f)
+                         + laneDir * Mathf.Clamp(-longitudinal * 2f, -8f, 8f);
+        rb.linearVelocity = new Vector3(velocity.x, 0f, velocity.z);
+
+        // Skretanje prema smjeru trake (Y os je jedina koja smije rotirati).
+        float targetYaw = heading * Mathf.Rad2Deg + (direction < 0 ? 180f : 0f);
+        float yawError = Mathf.DeltaAngle(rb.rotation.eulerAngles.y, targetYaw);
+        float yawRate = Mathf.Clamp(yawError * 2f, -120f, 120f);
+        rb.angularVelocity = new Vector3(0f, yawRate * Mathf.Deg2Rad, 0f);
     }
+
+    // Sudar (s igračem ili drugim vozilom) - vozilo na kratko prepuštamo fizici.
+    void OnCollisionEnter(Collision collision)
+    {
+        if (collision.relativeVelocity.magnitude < 2.5f) return;
+        stunUntil = Time.time + stunDuration;
+        speed *= 0.5f;
+    }
+
+    public bool IsStunned => Time.time < stunUntil;
+    float stunUntil;
 
     // Brzina: teži slobodnoj brzini, ali koči ako je vozilo ispred preblizu.
     void UpdateSpeed(float dt)

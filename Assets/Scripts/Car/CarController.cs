@@ -65,6 +65,12 @@ public class CarController : MonoBehaviour
     [Tooltip("Jakost anti-roll bara (N) - gura kotač s manjom kompresijom dolje, drži auto ravno u zavoju. 0 = isključeno.")]
     public float antiRollForce = 7000f;
 
+    [Header("Sudari")]
+    [Tooltip("Najmanja relativna brzina (m/s) koja se broji kao sudar s drugim vozilom.")]
+    public float crashSpeedThreshold = 3f;
+    [Tooltip("Nakon sudara, ako se auto vrti ili je prevrnut, stabiliziraj ga nakon ovog vremena (s).")]
+    public float crashStabilizeDelay = 0.5f;
+
     [Header("Reset vozila")]
     [Tooltip("Ako je uključeno, prevrnuti auto se sam vrati na cestu nakon autoResetDelay.")]
     public bool autoResetWhenFlipped = true;
@@ -86,6 +92,11 @@ public class CarController : MonoBehaviour
     Vector3 spawnPosition;
     Quaternion spawnRotation;
     float flippedTime;
+    float crashStabilizeAt;
+
+    // Za bilježenje podataka (Faza 3) i završni rezultat.
+    public int CrashCount { get; private set; }
+    public float LastCrashTime { get; private set; } = -1f;
 
     // Za kokpit (brzinomjer + rotacija volana).
     public float SpeedKmh => rb != null ? rb.linearVelocity.magnitude * 3.6f : 0f;
@@ -183,6 +194,41 @@ public class CarController : MonoBehaviour
         }
 
         CheckFlipped();
+        CheckCrashStabilization();
+    }
+
+    // Sudar s vozilom u prometu - bilježi se i pokreće stabilizaciju ako se auto
+    // počne nekontrolirano vrtjeti (udarci znaju zavrtjeti vozilo).
+    void OnCollisionEnter(Collision collision)
+    {
+        if (collision.relativeVelocity.magnitude < crashSpeedThreshold) return;
+        if (collision.collider.GetComponentInParent<TrafficVehicle>() == null) return;
+
+        CrashCount++;
+        LastCrashTime = Time.time;
+        crashStabilizeAt = Time.time + crashStabilizeDelay;
+    }
+
+    // Ako se nakon sudara auto vrti ili je nagnut, vrati ga u uspravan položaj
+    // (zadrži smjer) i zaustavi rotaciju - vožnja se nastavlja bez 'vrtenja u mjestu'.
+    void CheckCrashStabilization()
+    {
+        if (crashStabilizeAt <= 0f || Time.time < crashStabilizeAt) return;
+        crashStabilizeAt = 0f;
+
+        bool spinning = rb.angularVelocity.magnitude > 1.5f;
+        bool tilted = Vector3.Dot(transform.up, Vector3.up) < 0.85f;
+        if (!spinning && !tilted) return;
+
+        Vector3 euler = transform.eulerAngles;
+        transform.rotation = Quaternion.Euler(0f, euler.y, 0f);
+
+        Vector3 v = rb.linearVelocity;
+        v.y = 0f;
+        rb.linearVelocity = v;
+        rb.angularVelocity = Vector3.zero;
+
+        Debug.Log("CarController: vozilo stabilizirano nakon sudara.");
     }
 
     void FixedUpdate()

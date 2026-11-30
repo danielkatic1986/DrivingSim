@@ -188,8 +188,7 @@ public class TrafficManager : MonoBehaviour
         counter++;
         var vehicle = TrafficCarFactory.Create(
             carRoot, $"TrafficCar_{counter:000}", body, materials, carLength, carWidth, carHeight);
-        vehicle.transform.position = new Vector3(0f, -1000f, 0f); // sakrij dok se ne postavi
-        vehicle.Init(highway, lane, distance, speed);
+        vehicle.Init(highway, lane, distance, speed); // odmah ga postavi na traku
         vehicles.Add(vehicle);
         return true;
     }
