@@ -492,20 +492,20 @@ public class HighwayGenerator : MonoBehaviour
         // Površina ceste (asfalt + pločnik) kao BoxCollider. Tanki MeshCollider je znao
         // propustiti kotače i jitterati; box je stabilan i jeftin za WheelCollidere.
         float surfaceHalf = guardrailOffset + 0.5f;
-        AddBarrierBox(chunk, mid, heading, new Vector3(surfaceHalf * 2f, 0.2f, segLen), 0f, roadHeight - 0.2f);
+        AddBarrierBox(chunk, mid, heading, new Vector3(surfaceHalf * 2f, 0.2f, segLen), 0f, roadHeight - 0.2f, "RoadSurface");
 
         AddBarrierBox(chunk, mid, heading, new Vector3(medianWidth + 0.2f, medianHeight, segLen), 0f);
         AddBarrierBox(chunk, mid, heading, new Vector3(guardrailThickness, guardrailHeight, segLen), guardrailOffset);
         AddBarrierBox(chunk, mid, heading, new Vector3(guardrailThickness, guardrailHeight, segLen), -guardrailOffset);
     }
 
-    void AddBarrierBox(GameObject chunk, Vector3 mid, float headingRad, Vector3 size, float offset, float yBottom = 0f)
+    void AddBarrierBox(GameObject chunk, Vector3 mid, float headingRad, Vector3 size, float offset, float yBottom = 0f, string goName = "Barrier")
     {
         Vector3 r = new Vector3(Mathf.Cos(headingRad), 0f, -Mathf.Sin(headingRad));
         Vector3 pos = mid + r * offset;
         pos.y = yBottom + size.y * 0.5f; // donji rub boxa je na yBottom, inače centriran na y=0 -> pola ukopan
 
-        var go = new GameObject("Barrier");
+        var go = new GameObject(goName);
         go.transform.SetParent(chunk.transform, false);
         go.transform.position = pos;
         go.transform.rotation = Quaternion.Euler(0f, headingRad * Mathf.Rad2Deg, 0f);

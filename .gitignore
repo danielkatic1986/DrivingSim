@@ -108,6 +108,3 @@ InitTestScene*.unity*
 
 # Mac OS Specific
 .DS_Store
-
-# privremena dijagnostika
-diag.log
