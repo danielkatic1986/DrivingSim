@@ -972,9 +972,9 @@ MonoBehaviour:
   maxSpeed: 48
   steerReductionSpeed: 22
   highSpeedSteerFactor: 0.3
-  dragCoefficient: 1.6
+  dragCoefficient: 0.6
   downforceCoefficient: 2
-  engineBrakeFactor: 0.05
+  engineBrakeFactor: 0.03
   reverseTorqueFactor: 0.5
   maxReverseSpeed: 8
   handbrakeTorque: 4000

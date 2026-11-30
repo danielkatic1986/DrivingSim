@@ -43,12 +43,12 @@ public class CarController : MonoBehaviour
 
     [Header("Otpor i prislanjanje")]
     [Tooltip("Otpor zraka (N po (m/s)^2). Veće = auto sporije ubrzava i prirodnije usporava kad pustiš gas.")]
-    public float dragCoefficient = 1.6f;
+    public float dragCoefficient = 0.6f;
     [Tooltip("Downforce (N po (m/s)^2) - gura auto na cestu pri velikoj brzini, sprječava proklizavanje u zavoju.")]
     public float downforceCoefficient = 2.0f;
-    [Tooltip("Kočenje motorom kad su sve tipke otpuštene, kao udio pune kočnice.")]
+    [Tooltip("Kočenje motorom kad su sve tipke otpuštene, kao udio pune kočnice. 0 = auto samo 'plovi'.")]
     [Range(0f, 0.5f)]
-    public float engineBrakeFactor = 0.05f;
+    public float engineBrakeFactor = 0.03f;
 
     [Header("Rikverc i ručna kočnica")]
     [Tooltip("Udio okretnog momenta dostupan u rikvercu.")]
@@ -168,7 +168,7 @@ public class CarController : MonoBehaviour
         else if (gasKey)
         {
             if (forwardSpeed < -0.5f) brake = brakeTorque;                       // još se kotrlja unatrag
-            else motor = motorTorque * PowerFactor(forwardSpeed);
+            else motor = motorTorque * PowerFactor(forwardSpeed) * SpeedHeadroom(forwardSpeed);
         }
         else if (brakeKey)
         {
@@ -240,12 +240,18 @@ public class CarController : MonoBehaviour
     }
 
     // Okretni moment motora pada s brzinom (kao kod pravog motora), ali ne prebrzo -
-    // auto mora bez problema držati 140-160 km/h. Pri maxSpeed ostaje 60% momenta,
-    // a tvrdi limiter u FixedUpdate-u je taj koji stvarno zaustavlja ubrzavanje.
+    // auto mora bez problema držati 140-160 km/h.
     float PowerFactor(float forwardSpeed)
     {
         float t = Mathf.Clamp01(Mathf.Max(0f, forwardSpeed) / maxSpeed);
         return Mathf.Lerp(0.6f, 1f, 1f - t);
+    }
+
+    // Mekani limiter: u zadnjih 3 m/s (≈11 km/h) do maxSpeed gas se postupno gasi,
+    // pa auto glatko sjedne na najveću brzinu umjesto da 'siječe' na limiteru.
+    float SpeedHeadroom(float forwardSpeed)
+    {
+        return Mathf.Clamp01((maxSpeed - forwardSpeed) / 3f);
     }
 
     // Kočnica je slabija pri maloj brzini (nema blokiranja kotača i "zabadanja"),
