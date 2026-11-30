@@ -108,3 +108,6 @@ InitTestScene*.unity*
 
 # Mac OS Specific
 .DS_Store
+
+# Blender generator metadata
+Tools/blender/__pycache__/
