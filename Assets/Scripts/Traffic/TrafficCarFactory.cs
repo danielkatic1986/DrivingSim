@@ -90,7 +90,7 @@ public static class TrafficCarFactory
             GameObject visual = Object.Instantiate(model, root.transform);
             visual.name = type + "_Model";
             visual.transform.localPosition = Vector3.zero;
-            visual.transform.localRotation = Quaternion.Euler(0f, yawOffset, 0f);
+            AlignModel(visual, yawOffset);
             ApplyImportedMaterials(visual, bodyMaterial, shared);
         }
         else
@@ -113,6 +113,55 @@ public static class TrafficCarFactory
         var vehicle = root.AddComponent<TrafficVehicle>();
         vehicle.Configure(spec.length, spec.width);
         return vehicle;
+    }
+
+    // ------------------------------------------------------------------
+    // Orijentacija i poravnanje uvezenog modela
+    // ------------------------------------------------------------------
+    // Blender izvozi model u svojim osima (duljina po Y, gore po Z). Unity očekuje
+    // duljinu po Z i gore po Y, pa model zna doći "na nosu". Ovdje to prepoznajemo
+    // po dimenzijama i automatski ispravljamo - neovisno o postavkama izvoza.
+    static void AlignModel(GameObject visual, float yawOffset)
+    {
+        visual.transform.localRotation = Quaternion.Euler(0f, yawOffset, 0f);
+
+        Bounds b = LocalBounds(visual, visual.transform.parent);
+        if (b.size.y > b.size.z * 1.2f)
+        {
+            // Duljina po Y -> vozilo gleda u nebo; okreni -90 oko X (prednji dio na +Z).
+            visual.transform.localRotation = Quaternion.Euler(-90f, yawOffset, 0f);
+
+            b = LocalBounds(visual, visual.transform.parent);
+            if (b.min.y < -0.5f)
+            {
+                // Ispalo je naopačke - okreni na drugu stranu.
+                visual.transform.localRotation = Quaternion.Euler(90f, yawOffset, 0f);
+                b = LocalBounds(visual, visual.transform.parent);
+            }
+        }
+
+        // Donji rub modela poravnaj na razinu ceste (y = 0 u odnosu na korijen).
+        visual.transform.localPosition += Vector3.up * (-b.min.y);
+    }
+
+    // Granice modela u prostoru zadanog transforma (transform može biti rotiran).
+    static Bounds LocalBounds(GameObject go, Transform space)
+    {
+        var renderers = go.GetComponentsInChildren<Renderer>(true);
+        bool has = false;
+        Bounds result = new Bounds();
+
+        foreach (var r in renderers)
+        {
+            Bounds wb = r.bounds;
+            Vector3 center = space.InverseTransformPoint(wb.center);
+            Vector3 ext = space.InverseTransformVector(wb.extents);
+            var lb = new Bounds(center, new Vector3(Mathf.Abs(ext.x), Mathf.Abs(ext.y), Mathf.Abs(ext.z)) * 2f);
+
+            if (!has) { result = lb; has = true; }
+            else result.Encapsulate(lb);
+        }
+        return result;
     }
 
     // ------------------------------------------------------------------
