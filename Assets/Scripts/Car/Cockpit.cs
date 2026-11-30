@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
 
 // Kokpit igračevog vozila.
@@ -47,6 +48,10 @@ public class Cockpit : MonoBehaviour
     [Tooltip("Ako kazaljka ide u krivom smjeru, postavi na 1.")]
     public float needleSign = -1f;
 
+    [Header("Podešavanje pogleda u Play modeu")]
+    [Tooltip("Tipke: I/K visina, J/L naprijed-natrag, U/O lijevo-desno, zarez/točka nagib, P ispiše vrijednosti.")]
+    public bool runtimeTuning = true;
+
     [Header("Boje")]
     public Color bodyColor = new Color(0.13f, 0.20f, 0.34f);
     public Color interiorColor = new Color(0.085f, 0.085f, 0.095f);
@@ -88,6 +93,7 @@ public class Cockpit : MonoBehaviour
 
     void Update()
     {
+        if (runtimeTuning) TuningInput();
         ApplyCameraPose();
 
         if (car == null) return;
@@ -113,6 +119,28 @@ public class Cockpit : MonoBehaviour
                 fallbackWheelPivot.localRotation = fallbackWheelRot *
                     Quaternion.Euler(0f, -car.SteerAngle * steerToWheel * wheelSign, 0f);
         }
+    }
+
+    // Podešavanje položaja očiju uživo - da se pogled može namjestiti bez reloadanja.
+    // Shift = krupniji korak (5 cm).
+    void TuningInput()
+    {
+        var kb = Keyboard.current;
+        if (kb == null) return;
+
+        float step = (kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed) ? 0.05f : 0.01f;
+
+        if (kb.iKey.wasPressedThisFrame) eyeLocalPos.y += step;
+        if (kb.kKey.wasPressedThisFrame) eyeLocalPos.y -= step;
+        if (kb.lKey.wasPressedThisFrame) eyeLocalPos.z += step;
+        if (kb.jKey.wasPressedThisFrame) eyeLocalPos.z -= step;
+        if (kb.oKey.wasPressedThisFrame) eyeLocalPos.x += step;
+        if (kb.uKey.wasPressedThisFrame) eyeLocalPos.x -= step;
+        if (kb.commaKey.wasPressedThisFrame) eyePitch += 1f;
+        if (kb.periodKey.wasPressedThisFrame) eyePitch -= 1f;
+
+        if (kb.pKey.wasPressedThisFrame)
+            Debug.Log($"[Cockpit] POGLED eye=({eyeLocalPos.x:F3}, {eyeLocalPos.y:F3}, {eyeLocalPos.z:F3}) pitch={eyePitch:F1}");
     }
 
     void ApplyCameraPose()
