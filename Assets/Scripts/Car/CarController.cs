@@ -93,6 +93,7 @@ public class CarController : MonoBehaviour
     Quaternion spawnRotation;
     float flippedTime;
     float crashStabilizeAt;
+    float stuckTime;
 
     // Za bilježenje podataka (Faza 3) i završni rezultat.
     public int CrashCount { get; private set; }
@@ -142,7 +143,10 @@ public class CarController : MonoBehaviour
         {
             if (TryGetGroundHeight(spawnPosition, out float groundY))
             {
-                spawnPosition.y = groundY + spawnRideHeight;
+                // Ne ispuštamo auto s visine: postavljamo ga točno na visinu na kojoj
+                // kotači dodiruju cestu (inače kotači u jednom koraku prođu kroz
+                // tanki collider ceste, auto propadne i zakrivi se).
+                spawnPosition.y = groundY + RestHeight();
 
                 // Ako auto još stoji na spawnu (nije se odmaknuo), prebaci ga na tlo.
                 Vector3 flatCar = new Vector3(transform.position.x, 0f, transform.position.z);
@@ -160,6 +164,44 @@ public class CarController : MonoBehaviour
             yield return null;
         }
         Debug.LogWarning("CarController: ispod spawn točke nema tla - auto će pasti. Provjeri generator ceste.");
+    }
+
+    // Visina korijena auta na kojoj kotači dodiruju podlogu.
+    float RestHeight()
+    {
+        WheelCollider w = frontLeft != null ? frontLeft : rearLeft;
+        if (w == null) return spawnRideHeight;
+        return w.radius + w.suspensionDistance * 0.6f;
+    }
+
+    // Ako auto izgubi tlo ispod svih kotača dok stoji (zaglavi u collideru ceste),
+    // vrati ga na visinu odmora - isti mehanizam kao za spawn.
+    void CheckStuck()
+    {
+        if (rb == null || transform.position.y > 5f) return;
+
+        float speed = rb.linearVelocity.magnitude;
+        bool anyGrounded = frontLeft != null && frontLeft.GetGroundHit(out _);
+
+        if (!anyGrounded && speed < 0.5f)
+        {
+            stuckTime += Time.deltaTime;
+            if (stuckTime > 1f && TryGetGroundHeight(transform.position, out float groundY))
+            {
+                Vector3 p = transform.position;
+                p.y = groundY + RestHeight();
+                transform.position = p;
+
+                Vector3 euler = transform.eulerAngles;
+                transform.rotation = Quaternion.Euler(0f, euler.y, 0f);
+
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+                stuckTime = 0f;
+                Debug.Log("CarController: auto je zaglavio - vraćam ga na cestu.");
+            }
+        }
+        else stuckTime = 0f;
     }
 
     // Najviši collider ispod zadane točke (osim vlastitih collidera auta).
@@ -195,6 +237,7 @@ public class CarController : MonoBehaviour
 
         CheckFlipped();
         CheckCrashStabilization();
+        CheckStuck();
     }
 
     // Sudar s vozilom u prometu - bilježi se i pokreće stabilizaciju ako se auto
