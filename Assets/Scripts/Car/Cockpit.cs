@@ -134,11 +134,20 @@ public class Cockpit : MonoBehaviour
         interior.name = "Interior";
         interior.transform.localPosition = Vector3.zero;
         interior.transform.localRotation = Quaternion.Euler(interiorEulerOffset);
+        bool interiorOk = AlignInterior(interior);
         MapInteriorMaterials(interior.transform);
 
         steeringWheel = FindDeep(interior.transform, "SteeringWheel");
         if (steeringWheel != null) wheelBaseRot = steeringWheel.localRotation;
         speedNeedle = FindDeep(interior.transform, "SpeedNeedle");
+        LogMaterialNames(interior, "interijera");
+
+        if (!interiorOk)
+        {
+            Debug.LogWarning("[Cockpit] interijer nije prepoznat - koristim rezervni interijer.");
+            Destroy(interior);
+            return false;
+        }
 
         var exteriorPrefab = Resources.Load<GameObject>(exteriorResource);
         if (exteriorPrefab != null)
@@ -146,8 +155,7 @@ public class Cockpit : MonoBehaviour
             var exterior = Instantiate(exteriorPrefab, car.transform);
             exterior.name = "Exterior";
             exterior.transform.localPosition = Vector3.zero;
-            // Model dolazi u Blenderovim osima - poravnamo ga isto kao prometna vozila.
-            TrafficCarFactory.AlignModel(exterior, 0f);
+            AlignExterior(exterior);
 
             var trafficMats = new TrafficCarFactory.Materials
             {
@@ -162,11 +170,93 @@ public class Cockpit : MonoBehaviour
             };
             TrafficCarFactory.ApplyImportedMaterials(exterior, bodyMat, trafficMats);
             HideModelWheels(exterior);     // kotače animira WheelVisual na auto-prefabu
+
         }
 
         if (replaceLegacyBody) ReplaceLegacyBody();
         if (interiorLight) CreateInteriorLight();
         return true;
+    }
+
+    // Interijer se izvozi u Blenderovim osima, a Unity ih uvozi bez konverzije.
+    // Umjesto pogađanja, isprobamo nekoliko orijentacija i odaberemo onu kod koje
+    // je volan tamo gdje mora biti: lijevo od sredine, ~0.9 m gore, ~0.45 m naprijed.
+    bool AlignInterior(GameObject interior)
+    {
+        var candidates = new[]
+        {
+            Quaternion.Euler(interiorEulerOffset),
+            Quaternion.Euler(interiorEulerOffset + new Vector3(-90f, 0f, 0f)),
+            Quaternion.Euler(interiorEulerOffset + new Vector3(90f, 0f, 0f)),
+            Quaternion.Euler(interiorEulerOffset + new Vector3(0f, 0f, 90f)),
+            Quaternion.Euler(interiorEulerOffset + new Vector3(0f, 0f, -90f)),
+        };
+
+        var wheel = FindDeep(interior.transform, "SteeringWheel");
+        Quaternion best = candidates[0];
+        float bestPenalty = float.MaxValue;
+        Vector3 bestPos = Vector3.zero;
+
+        foreach (var q in candidates)
+        {
+            interior.transform.localRotation = q;
+            Vector3 expected = new Vector3(-0.36f, 0.90f, 0.46f);
+
+            if (wheel != null)
+            {
+                Vector3 p = car.transform.InverseTransformPoint(wheel.position);
+                float penalty = Vector3.Distance(p, expected);
+                if (penalty < bestPenalty) { bestPenalty = penalty; best = q; bestPos = p; }
+            }
+            else
+            {
+                Bounds b = TrafficCarFactory.LocalBounds(interior, car.transform);
+                float penalty = Mathf.Abs(b.size.z - 2.4f) + Mathf.Abs(b.size.y - 1.3f);
+                if (penalty < bestPenalty) { bestPenalty = penalty; best = q; }
+            }
+        }
+
+        interior.transform.localRotation = best;
+
+        Bounds ib = TrafficCarFactory.LocalBounds(interior, car.transform);
+        Debug.Log($"[Cockpit] interijer: rot={best.eulerAngles} volan={bestPos} " +
+                  $"granice sirina={ib.size.x:F2} visina={ib.size.y:F2} duljina={ib.size.z:F2} " +
+                  $"yMin={ib.min.y:F2}");
+
+        // Volan mora biti lijevo od centra i iznad poda - inače model nije dobro uvezen.
+        return bestPenalty < 0.75f && Mathf.Abs(ib.size.z - 2.4f) < 1.6f;
+    }
+
+    // Vanjski model: odaberi orijentaciju kod koje gabariti odgovaraju limuzini
+    // (duljina ~4.7 m po Z, visina ~1.5 m po Y) i spusti ga na razinu ceste.
+    void AlignExterior(GameObject exterior)
+    {
+        var candidates = new[]
+        {
+            Quaternion.identity,
+            Quaternion.Euler(-90f, 0f, 0f),
+            Quaternion.Euler(90f, 0f, 0f),
+            Quaternion.Euler(0f, 0f, 90f),
+            Quaternion.Euler(0f, 0f, -90f),
+        };
+
+        Quaternion best = candidates[0];
+        float bestPenalty = float.MaxValue;
+        Bounds bestBounds = new Bounds();
+
+        foreach (var q in candidates)
+        {
+            exterior.transform.localRotation = q;
+            Bounds b = TrafficCarFactory.LocalBounds(exterior, car.transform);
+            float penalty = Mathf.Abs(b.size.z - 4.75f) + Mathf.Abs(b.size.y - 1.45f) + Mathf.Abs(b.size.x - 1.85f);
+            if (penalty < bestPenalty) { bestPenalty = penalty; best = q; bestBounds = b; }
+        }
+
+        exterior.transform.localRotation = best;
+        exterior.transform.localPosition -= Vector3.up * bestBounds.min.y; // kotači na cestu
+
+        Debug.Log($"[Cockpit] karoserija: rot={best.eulerAngles} sirina={bestBounds.size.x:F2} " +
+                  $"visina={bestBounds.size.y:F2} duljina={bestBounds.size.z:F2} (penalty={bestPenalty:F2})");
     }
 
     // Model sadrži vlastite kotače; vizualne kotače ionako vrti WheelVisual.
@@ -216,6 +306,15 @@ public class Cockpit : MonoBehaviour
     }
 
     // Materijali interijera mapiraju se po imenu iz Blenderovog izvoza.
+    void LogMaterialNames(GameObject model, string label)
+    {
+        var names = new List<string>();
+        foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+            if (r.sharedMaterial != null && !names.Contains(r.sharedMaterial.name))
+                names.Add(r.sharedMaterial.name);
+        Debug.Log($"[Cockpit] materijali {label}: {string.Join(", ", names)}");
+    }
+
     void MapInteriorMaterials(Transform root)
     {
         foreach (var rend in root.GetComponentsInChildren<Renderer>(true))

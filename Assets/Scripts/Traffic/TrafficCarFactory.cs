@@ -144,22 +144,31 @@ public static class TrafficCarFactory
         visual.transform.localPosition += Vector3.up * (-b.min.y);
     }
 
-    // Granice modela u prostoru zadanog transforma (transform može biti rotiran).
-    static Bounds LocalBounds(GameObject go, Transform space)
+    // Granice modela u prostoru zadanog transforma. Računa se iz mesh granica
+    // (Renderer.bounds zna biti zastario u istom frameu kad je objekt tek stvoren).
+    public static Bounds LocalBounds(GameObject go, Transform space)
     {
-        var renderers = go.GetComponentsInChildren<Renderer>(true);
         bool has = false;
         Bounds result = new Bounds();
 
-        foreach (var r in renderers)
+        foreach (var mf in go.GetComponentsInChildren<MeshFilter>(true))
         {
-            Bounds wb = r.bounds;
-            Vector3 center = space.InverseTransformPoint(wb.center);
-            Vector3 ext = space.InverseTransformVector(wb.extents);
-            var lb = new Bounds(center, new Vector3(Mathf.Abs(ext.x), Mathf.Abs(ext.y), Mathf.Abs(ext.z)) * 2f);
+            Mesh mesh = mf.sharedMesh;
+            if (mesh == null) continue;
 
-            if (!has) { result = lb; has = true; }
-            else result.Encapsulate(lb);
+            Bounds mb = mesh.bounds;
+            Vector3 min = mb.min, max = mb.max;
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = new Vector3(
+                    (i & 1) == 0 ? min.x : max.x,
+                    (i & 2) == 0 ? min.y : max.y,
+                    (i & 4) == 0 ? min.z : max.z);
+                Vector3 p = space.InverseTransformPoint(mf.transform.TransformPoint(corner));
+
+                if (!has) { result = new Bounds(p, Vector3.zero); has = true; }
+                else result.Encapsulate(p);
+            }
         }
         return result;
     }
