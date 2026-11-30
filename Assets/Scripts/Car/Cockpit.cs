@@ -28,7 +28,7 @@ public class Cockpit : MonoBehaviour
     [Tooltip("Orijentacija modela interijera (stupnjevi) - podesi tipkama 7/8 u Play modeu.")]
     public Vector3 interiorEuler = new Vector3(0f, 0f, 0f);
     [Tooltip("Orijentacija vanjske karoserije (stupnjevi) - podesi tipkama 9/0 u Play modeu.")]
-    public Vector3 exteriorEuler = new Vector3(0f, 0f, 0f);
+    public Vector3 exteriorEuler = new Vector3(-90f, 0f, 0f);
     [Tooltip("Uključi ako je volan na suprotnoj strani od vozača (model uvezen zrcaljen).")]
     public bool mirrorInterior = false;
     [Tooltip("Isto za vanjsku karoseriju, ako je auto zrcaljen izvana.")]
