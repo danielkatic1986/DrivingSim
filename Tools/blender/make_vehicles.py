@@ -125,6 +125,23 @@ def cylinder(name, radius, depth, loc, mat, parent=None, rot=(0.0, 0.0, 0.0), ve
     return obj
 
 
+def beam(name, p0, p1, w, h, mat, parent=None):
+    """Greda između dvije točke (npr. A-stup)."""
+    p0, p1 = Vector(p0), Vector(p1)
+    d = p1 - p0
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(p0 + p1) * 0.5)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.rotation_mode = "QUATERNION"
+    obj.rotation_quaternion = d.to_track_quat("Z", "Y")
+    obj.scale = (w, h, d.length)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    set_material(obj, mat)
+    if parent:
+        obj.parent = parent
+    return obj
+
+
 def profile_solid(name, profile, half_width, mat, taper=None, bevel=0.05, parent=None):
     """
     Tijelo od bočnog profila: lista (y, z) točaka zatvorene konture,
@@ -312,19 +329,37 @@ def build_car(mats, spec):
     rear_y, front_y = L * 0.5, -L * 0.5
 
     r = spec["profile"]
-    profile = [
-        (rear_y, r["sill"]),
-        (rear_y, r["rear_top"]),
-        (rear_y - 0.18, r["deck"]),
-        (rear_y - spec["deck_len"], r["deck_front"]),
-        (rear_y - spec["deck_len"] - spec["rear_glass_len"], r["roof_rear"]),
-        (front_y + spec["windshield_len"] + spec["roof_len"], r["roof_front"]),
-        (front_y + spec["windshield_len"], r["cowl"]),
-        (front_y + spec["hood_len"], r["hood"]),
-        (front_y + 0.06, r["nose"]),
-        (front_y, r["nose_bottom"]),
-        (front_y, r["sill"]),
-    ]
+    open_windows = spec.get("open_windows", False)
+    belt = spec["glass_z"] - 0.10
+
+    if open_windows:
+        # Karoserija se zaustavlja na pojasu prozora - otvori su stvarni, pa se iz
+        # kabine vidi van. Krov i stupovi se dodaju zasebno ispod.
+        profile = [
+            (rear_y, r["sill"]),
+            (rear_y, r["rear_top"]),
+            (rear_y - 0.18, r["deck"]),
+            (rear_y - spec["deck_len"], min(r["deck_front"], belt)),
+            (front_y + spec["windshield_len"], min(r["cowl"], belt)),
+            (front_y + spec["hood_len"], r["hood"]),
+            (front_y + 0.06, r["nose"]),
+            (front_y, r["nose_bottom"]),
+            (front_y, r["sill"]),
+        ]
+    else:
+        profile = [
+            (rear_y, r["sill"]),
+            (rear_y, r["rear_top"]),
+            (rear_y - 0.18, r["deck"]),
+            (rear_y - spec["deck_len"], r["deck_front"]),
+            (rear_y - spec["deck_len"] - spec["rear_glass_len"], r["roof_rear"]),
+            (front_y + spec["windshield_len"] + spec["roof_len"], r["roof_front"]),
+            (front_y + spec["windshield_len"], r["cowl"]),
+            (front_y + spec["hood_len"], r["hood"]),
+            (front_y + 0.06, r["nose"]),
+            (front_y, r["nose_bottom"]),
+            (front_y, r["sill"]),
+        ]
 
     def taper(z):
         if z <= r["deck"]:
@@ -332,7 +367,36 @@ def build_car(mats, spec):
         t = min(1.0, (z - r["deck"]) / max(0.001, r["roof_front"] - r["deck"]))
         return 1.0 - 0.18 * t
 
-    profile_solid("Body", profile, hw, mats["body"], taper=taper, bevel=0.05, parent=root)
+    profile_solid("Body", profile, hw, mats["body"],
+                  taper=(taper if not open_windows else None), bevel=0.05, parent=root)
+
+    if open_windows:
+        roof_front_y = front_y + spec["windshield_len"] + spec["roof_len"]
+        roof_rear_y = rear_y - spec["deck_len"] - spec["rear_glass_len"]
+        roof_z = r["roof_front"]
+        roof_half = hw * 0.82
+        belt_z = belt
+
+        # krovna ploča
+        box("Roof", (roof_half * 2.0, abs(roof_rear_y - roof_front_y), 0.07),
+            (0.0, (roof_front_y + roof_rear_y) * 0.5, roof_z - 0.035),
+            mats["body"], root, bevel=0.03)
+
+        # A i C stupovi + B stup na obje strane
+        for sign in (-1, 1):
+            beam("APillar", (sign * hw * 0.94, front_y + spec["windshield_len"], belt_z),
+                 (sign * roof_half, roof_front_y, roof_z - 0.04), 0.09, 0.09, mats["body"], root)
+            beam("CPillar", (sign * hw * 0.96, rear_y - spec["deck_len"], belt_z),
+                 (sign * roof_half, roof_rear_y, roof_z - 0.04), 0.11, 0.09, mats["body"], root)
+            b_pillar_y = roof_front_y + (roof_rear_y - roof_front_y) * 0.55
+            box("BPillar", (0.07, 0.10, roof_z - belt_z - 0.05),
+                (sign * hw * 0.90, b_pillar_y, belt_z + (roof_z - belt_z) * 0.5),
+                mats["body"], root)
+
+        # gornji rub vrata (pojas) - tanka letva da rub izgleda završeno
+        for sign in (-1, 1):
+            box("BeltTrim", (0.05, abs(roof_rear_y - roof_front_y) + 0.6, 0.04),
+                (sign * hw * 0.965, 0.25, belt_z + 0.02), mats["trim"], root)
 
     # Donji dio (prag, podvozje) - tamna traka da auto ne izgleda kao da lebdi.
     box(

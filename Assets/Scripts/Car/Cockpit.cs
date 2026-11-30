@@ -21,10 +21,14 @@ public class Cockpit : MonoBehaviour
 
     [Header("Modeli (Resources)")]
     public string interiorResource = "PlayerCar/Interior";
-    public string exteriorResource = "Traffic/Sedan";
+    public string exteriorResource = "PlayerCar/Exterior";
 
     [Tooltip("Korekcija orijentacije modela interijera ako FBX nije dobro uvezen (stupnjevi).")]
     public Vector3 interiorEulerOffset = Vector3.zero;
+    [Tooltip("Uključi ako je volan na suprotnoj strani od vozača (model uvezen zrcaljen).")]
+    public bool mirrorInterior = false;
+    [Tooltip("Isto za vanjsku karoseriju, ako je auto zrcaljen izvana.")]
+    public bool mirrorExterior = false;
 
     [Header("Vozač")]
     [Tooltip("Položaj očiju vozača u lokalnom prostoru auta (lijevi volan: x je negativan).")]
@@ -165,6 +169,11 @@ public class Cockpit : MonoBehaviour
         interior.transform.localPosition = Vector3.zero;
         interior.transform.localRotation = Quaternion.Euler(interiorEulerOffset);
         bool interiorOk = AlignInterior(interior);
+        if (mirrorInterior)
+        {
+            interior.transform.localScale = new Vector3(-1f, 1f, 1f);
+            Debug.Log("[Cockpit] interijer je zrcaljen (mirrorInterior)");
+        }
         MapInteriorMaterials(interior.transform);
 
         steeringWheel = FindDeep(interior.transform, "SteeringWheel");
@@ -284,6 +293,7 @@ public class Cockpit : MonoBehaviour
         }
 
         exterior.transform.localRotation = best;
+        if (mirrorExterior) exterior.transform.localScale = new Vector3(-1f, 1f, 1f);
         exterior.transform.localPosition -= Vector3.up * bestBounds.min.y; // kotači na cestu
 
         Debug.Log($"[Cockpit] karoserija: rot={best.eulerAngles} sirina={bestBounds.size.x:F2} " +
