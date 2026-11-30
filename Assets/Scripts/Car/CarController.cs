@@ -94,6 +94,7 @@ public class CarController : MonoBehaviour
     float flippedTime;
     float crashStabilizeAt;
     float stuckTime;
+    float tiltTime;
 
     // Za bilježenje podataka (Faza 3) i završni rezultat.
     public int CrashCount { get; private set; }
@@ -183,25 +184,53 @@ public class CarController : MonoBehaviour
         float speed = rb.linearVelocity.magnitude;
         bool anyGrounded = frontLeft != null && frontLeft.GetGroundHit(out _);
 
+        // (a) zaglavio bez tla ispod kotača
         if (!anyGrounded && speed < 0.5f)
         {
             stuckTime += Time.deltaTime;
-            if (stuckTime > 1f && TryGetGroundHeight(transform.position, out float groundY))
+            if (stuckTime > 1f)
             {
-                Vector3 p = transform.position;
-                p.y = groundY + RestHeight();
-                transform.position = p;
-
-                Vector3 euler = transform.eulerAngles;
-                transform.rotation = Quaternion.Euler(0f, euler.y, 0f);
-
-                rb.linearVelocity = Vector3.zero;
-                rb.angularVelocity = Vector3.zero;
+                RecoverToRoad("auto je zaglavio (nema tla ispod kotača)");
                 stuckTime = 0f;
-                Debug.Log("CarController: auto je zaglavio - vraćam ga na cestu.");
             }
         }
         else stuckTime = 0f;
+
+        // (b) auto je ostao zakrivljen - uspravi ga (istraživačka sesija ne smije
+        // ostati u nakrivljenom vozilu). Ne diramo tijekom sudara/okretanja.
+        float tilt = Vector3.Angle(transform.up, Vector3.up);
+        bool spinning = rb.angularVelocity.magnitude > 1.5f;
+        if (tilt > 10f && !spinning)
+        {
+            tiltTime += Time.deltaTime;
+            if (tiltTime > 0.8f)
+            {
+                RecoverToRoad($"vozilo je bilo nakrivljeno {tilt:F0} stupnjeva");
+                tiltTime = 0f;
+            }
+        }
+        else tiltTime = 0f;
+    }
+
+    // Vraća auto uspravno na visinu odmora, zadržava smjer vožnje.
+    void RecoverToRoad(string reason)
+    {
+        Vector3 euler = transform.eulerAngles;
+        transform.rotation = Quaternion.Euler(0f, euler.y, 0f);
+
+        Vector3 pos = transform.position;
+        if (TryGetGroundHeight(pos, out float groundY))
+            pos.y = groundY + RestHeight();
+        transform.position = pos;
+
+        if (rb != null)
+        {
+            Vector3 v = rb.linearVelocity;
+            v.y = 0f;
+            rb.linearVelocity = v;
+            rb.angularVelocity = Vector3.zero;
+        }
+        Debug.Log($"CarController: {reason} - vraćam vozilo na cestu.");
     }
 
     // Najviši collider ispod zadane točke (osim vlastitih collidera auta).

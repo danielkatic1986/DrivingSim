@@ -349,8 +349,8 @@ public class Cockpit : MonoBehaviour
             var box = car.gameObject.AddComponent<BoxCollider>();
             // Donji rub na 0.35 m - iznad ceste (0.03) da podvozje ne "sjeda" na asfalt
             // i ne prevrće auto; gornji dio pokriva kabinu (sudari s drugim vozilima).
-            box.center = new Vector3(0f, 0.86f, 0f);
-            box.size = new Vector3(1.80f, 1.02f, 4.60f);
+            box.center = new Vector3(0f, 1.00f, 0f);
+            box.size = new Vector3(1.72f, 0.86f, 4.50f);
         }
     }
 
