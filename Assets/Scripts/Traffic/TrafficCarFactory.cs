@@ -1,32 +1,66 @@
 using UnityEngine;
 
-// Gradi jednostavan model auta iz primitiva (bez uvoznih asseta) i vraća
-// TrafficVehicle komponentu spremnu za vožnju. Isti pristup kao kokpit
-// (Cockpit.cs) - sve iz koda, pa nema .prefab datoteke za održavanje.
+// Tipovi vozila u prometu.
+public enum TrafficVehicleType
+{
+    Hatchback,
+    Sedan,
+    Suv,
+    Van,
+    Truck,
+}
+
+// Dimenzije i osnovne karakteristike jednog tipa vozila.
+public struct TrafficCarSpec
+{
+    public TrafficVehicleType type;
+    public float length;
+    public float width;
+    public float height;
+    public float wheelRadius;
+    public float wheelbase;      // razmak između prednje i stražnje osovine
+    public float track;          // razmak kotača lijevo-desno (sredina gume do sredine)
+}
+
+// Gradi modele vozila iz primitiva (bez uvoznih asseta) - isti pristup kao kokpit.
 //
-// Korijen (root) auta je na razini ceste, pa se pozicionira točno na točku trake:
-//   y = 0    -> kotači dodiruju asfalt, karoserija iznad
+// Korijen (root) vozila je na razini ceste: y = 0 znači da gume dodiruju asfalt.
+// Materijali se stvaraju jednom u TrafficManager-u i dijele između svih vozila
+// (nema curenja materijala po instanci).
 public static class TrafficCarFactory
 {
-    // Materijali se stvaraju jednom u TrafficManager-u i dijele između svih vozila
-    // (jedan materijal po boji = nema curenja materijala po instanci).
     public struct Materials
     {
-        public Material wheel;
-        public Material glass;
+        public Material wheel;      // guma
+        public Material hub;        // glavčina / naplatak
+        public Material glass;      // stakla
+        public Material chassis;    // branici, retrovizori, donji dio
+        public Material cargo;      // bijela kutija kombija/kamiona
         public Material headlight;
         public Material taillight;
     }
 
-    public static TrafficVehicle Create(
-        Transform parent,
-        string name,
-        Material bodyMaterial,
-        Materials shared,
-        float length,
-        float width,
-        float height)
+    public static TrafficCarSpec Spec(TrafficVehicleType type)
     {
+        switch (type)
+        {
+            case TrafficVehicleType.Hatchback:
+                return new TrafficCarSpec { type = type, length = 4.0f, width = 1.76f, height = 1.46f, wheelRadius = 0.31f, wheelbase = 2.5f, track = 1.5f };
+            case TrafficVehicleType.Suv:
+                return new TrafficCarSpec { type = type, length = 4.85f, width = 1.96f, height = 1.78f, wheelRadius = 0.37f, wheelbase = 2.85f, track = 1.66f };
+            case TrafficVehicleType.Van:
+                return new TrafficCarSpec { type = type, length = 5.35f, width = 2.0f, height = 2.25f, wheelRadius = 0.36f, wheelbase = 3.2f, track = 1.72f };
+            case TrafficVehicleType.Truck:
+                return new TrafficCarSpec { type = type, length = 9.6f, width = 2.5f, height = 3.5f, wheelRadius = 0.48f, wheelbase = 6.2f, track = 1.92f };
+            default: // Sedan
+                return new TrafficCarSpec { type = TrafficVehicleType.Sedan, length = 4.7f, width = 1.82f, height = 1.45f, wheelRadius = 0.32f, wheelbase = 2.7f, track = 1.56f };
+        }
+    }
+
+    public static TrafficVehicle Create(Transform parent, string name, TrafficVehicleType type, Material bodyMaterial, Materials shared)
+    {
+        TrafficCarSpec spec = Spec(type);
+
         var root = new GameObject(name);
         root.transform.SetParent(parent, false);
 
@@ -34,7 +68,7 @@ public static class TrafficCarFactory
         // realno: auto se može gurnuti, a igrač ne dobije beskonačan impuls.
         // Y i nagib su zamrznuti da vozilo ostane na cesti i uspravno.
         var rb = root.AddComponent<Rigidbody>();
-        rb.mass = 1200f;
+        rb.mass = MassFor(type);
         rb.isKinematic = false;
         rb.interpolation = RigidbodyInterpolation.Interpolate;
         rb.useGravity = false;
@@ -42,50 +76,249 @@ public static class TrafficCarFactory
                        | RigidbodyConstraints.FreezeRotationX
                        | RigidbodyConstraints.FreezeRotationZ;
 
-        // Glavni collider (za sudare s igračem) - karoserija.
+        // Jedan collider za cijelo vozilo (za sudare s igračem i drugim vozilima).
         var box = root.AddComponent<BoxCollider>();
-        box.center = new Vector3(0f, height * 0.55f, 0f);
-        box.size = new Vector3(width, height * 0.9f, length);
+        box.center = new Vector3(0f, spec.height * 0.5f, 0f);
+        box.size = new Vector3(spec.width, spec.height * 0.92f, spec.length);
 
-        // Karoserija.
-        Part(root.transform, PrimitiveType.Cube, "Body", bodyMaterial,
-            new Vector3(0f, height * 0.5f, 0f), Quaternion.identity,
-            new Vector3(width, height * 0.65f, length));
-
-        // Kabina (staklo) - malo uža i kraća od karoserije.
-        Part(root.transform, PrimitiveType.Cube, "Cabin", shared.glass,
-            new Vector3(0f, height * 0.95f, -length * 0.05f), Quaternion.identity,
-            new Vector3(width * 0.86f, height * 0.62f, length * 0.5f));
-
-        // Kotači.
-        float wheelRadius = 0.3f;
-        var wheelScale = new Vector3(wheelRadius * 2f, 0.09f, wheelRadius * 2f); // cylinder: visina po Y
-        float halfTrack = width * 0.5f;
-        float axleZ = length * 0.31f;
-        for (int i = 0; i < 4; i++)
+        switch (type)
         {
-            float x = (i % 2 == 0) ? -halfTrack : halfTrack;
-            float z = (i < 2) ? axleZ : -axleZ;
-            Part(root.transform, PrimitiveType.Cylinder, "Wheel", shared.wheel,
-                new Vector3(x, wheelRadius, z), new Quaternion(0f, 0f, 0.7071068f, 0.7071068f),
-                wheelScale);
-        }
-
-        // Prednja i stražnja svjetla (za noćnu vožnju).
-        float lightY = height * 0.58f;
-        float lightX = width * 0.3f;
-        for (int i = 0; i < 2; i++)
-        {
-            float x = i == 0 ? -lightX : lightX;
-            Part(root.transform, PrimitiveType.Cube, "Headlight", shared.headlight,
-                new Vector3(x, lightY, length * 0.5f), Quaternion.identity, new Vector3(0.28f, 0.16f, 0.08f));
-            Part(root.transform, PrimitiveType.Cube, "Taillight", shared.taillight,
-                new Vector3(x, lightY, -length * 0.5f), Quaternion.identity, new Vector3(0.28f, 0.16f, 0.08f));
+            case TrafficVehicleType.Van:
+                BuildVan(root.transform, spec, bodyMaterial, shared);
+                break;
+            case TrafficVehicleType.Truck:
+                BuildTruck(root.transform, spec, bodyMaterial, shared);
+                break;
+            default:
+                BuildCar(root.transform, spec, bodyMaterial, shared);
+                break;
         }
 
         var vehicle = root.AddComponent<TrafficVehicle>();
-        vehicle.Configure(length, width);
+        vehicle.Configure(spec.length, spec.width);
         return vehicle;
+    }
+
+    static float MassFor(TrafficVehicleType type)
+    {
+        switch (type)
+        {
+            case TrafficVehicleType.Van: return 1900f;
+            case TrafficVehicleType.Truck: return 7500f;
+            case TrafficVehicleType.Suv: return 1700f;
+            default: return 1200f;
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Hečbek / limuzina / SUV
+    // ---------------------------------------------------------------
+    static void BuildCar(Transform root, TrafficCarSpec s, Material body, Materials m)
+    {
+        float wr = s.wheelRadius;
+        float bodyH = s.height * 0.42f;                 // visina donjeg dijela karoserije
+        float bodyY = wr + bodyH * 0.45f;
+
+        // Donji dio karoserije.
+        Part(root, PrimitiveType.Cube, "Body", body,
+            new Vector3(0f, bodyY, 0f), Quaternion.identity,
+            new Vector3(s.width, bodyH, s.length));
+
+        // Kabina: staklena "staklenka" + krov u boji karoserije.
+        float cabinLen = s.length * (s.type == TrafficVehicleType.Hatchback ? 0.46f : 0.42f);
+        float cabinH = s.height * 0.40f;
+        float cabinZ = s.type == TrafficVehicleType.Hatchback ? -s.length * 0.07f : -s.length * 0.02f;
+        float cabinY = bodyY + bodyH * 0.5f + cabinH * 0.45f;
+
+        Part(root, PrimitiveType.Cube, "Glass", m.glass,
+            new Vector3(0f, cabinY, cabinZ), Quaternion.identity,
+            new Vector3(s.width * 0.9f, cabinH, cabinLen));
+
+        Part(root, PrimitiveType.Cube, "Roof", body,
+            new Vector3(0f, cabinY + cabinH * 0.5f + 0.03f, cabinZ), Quaternion.identity,
+            new Vector3(s.width * 0.93f, 0.07f, cabinLen * 0.96f));
+
+        // Hauba i prtljažnik - tanke plohe u boji, vizualno razdvajaju karoseriju.
+        float deckH = 0.07f;
+        float deckY = bodyY + bodyH * 0.5f + deckH * 0.4f;
+        Part(root, PrimitiveType.Cube, "Hood", body,
+            new Vector3(0f, deckY, s.length * 0.33f), Quaternion.identity,
+            new Vector3(s.width * 0.94f, deckH, s.length * 0.24f));
+        Part(root, PrimitiveType.Cube, "Trunk", body,
+            new Vector3(0f, deckY, -s.length * 0.36f), Quaternion.identity,
+            new Vector3(s.width * 0.94f, deckH, s.length * 0.20f));
+
+        // Branici (tamniji) - sprijeda i straga.
+        Part(root, PrimitiveType.Cube, "BumperFront", m.chassis,
+            new Vector3(0f, bodyY - bodyH * 0.22f, s.length * 0.49f), Quaternion.identity,
+            new Vector3(s.width * 0.98f, bodyH * 0.40f, 0.22f));
+        Part(root, PrimitiveType.Cube, "BumperRear", m.chassis,
+            new Vector3(0f, bodyY - bodyH * 0.22f, -s.length * 0.49f), Quaternion.identity,
+            new Vector3(s.width * 0.98f, bodyH * 0.40f, 0.22f));
+
+        // Retrovizori.
+        float mirrorX = s.width * 0.55f;
+        float mirrorY = cabinY - cabinH * 0.1f;
+        float mirrorZ = cabinZ + cabinLen * 0.35f;
+        Part(root, PrimitiveType.Cube, "MirrorL", m.chassis,
+            new Vector3(-mirrorX, mirrorY, mirrorZ), Quaternion.identity, new Vector3(0.2f, 0.09f, 0.16f));
+        Part(root, PrimitiveType.Cube, "MirrorR", m.chassis,
+            new Vector3(mirrorX, mirrorY, mirrorZ), Quaternion.identity, new Vector3(0.2f, 0.09f, 0.16f));
+
+        AddWheels(root, s, m, new[] { s.wheelbase * 0.5f, -s.wheelbase * 0.5f });
+        AddLights(root, s, m, bodyY, bodyH);
+    }
+
+    // ---------------------------------------------------------------
+    // Kombi (dostavno vozilo): visoka kutija, kratka hauba, veliko vjetrobransko staklo
+    // ---------------------------------------------------------------
+    static void BuildVan(Transform root, TrafficCarSpec s, Material body, Materials m)
+    {
+        float wr = s.wheelRadius;
+        float bodyH = s.height * 0.72f;
+        float bodyY = wr + bodyH * 0.45f;
+        float noseLen = 0.9f;                                 // kratka hauba
+        float boxLen = s.length - noseLen;
+
+        // Teretni dio (u boji karoserije, većina kombija je bijela).
+        Part(root, PrimitiveType.Cube, "Body", body,
+            new Vector3(0f, bodyY, -noseLen * 0.5f), Quaternion.identity,
+            new Vector3(s.width, bodyH, boxLen));
+
+        // Nos (hauba + prednji dio).
+        Part(root, PrimitiveType.Cube, "Nose", body,
+            new Vector3(0f, bodyY - bodyH * 0.12f, s.length * 0.5f - noseLen * 0.5f), Quaternion.identity,
+            new Vector3(s.width * 0.96f, bodyH * 0.62f, noseLen));
+
+        // Vjetrobransko staklo (nagnuto prema naprijed).
+        Part(root, PrimitiveType.Cube, "Windshield", m.glass,
+            new Vector3(0f, bodyY + bodyH * 0.30f, s.length * 0.5f - noseLen * 0.95f), Quaternion.Euler(-12f, 0f, 0f),
+            new Vector3(s.width * 0.88f, bodyH * 0.42f, 0.08f));
+
+        // Bočna stakla (prednja vrata) i stražnja vrata.
+        Part(root, PrimitiveType.Cube, "SideGlassL", m.glass,
+            new Vector3(-s.width * 0.5f - 0.01f, bodyY + bodyH * 0.28f, s.length * 0.5f - noseLen - 0.7f), Quaternion.identity,
+            new Vector3(0.04f, bodyH * 0.32f, 1.2f));
+        Part(root, PrimitiveType.Cube, "SideGlassR", m.glass,
+            new Vector3(s.width * 0.5f + 0.01f, bodyY + bodyH * 0.28f, s.length * 0.5f - noseLen - 0.7f), Quaternion.identity,
+            new Vector3(0.04f, bodyH * 0.32f, 1.2f));
+
+        // Stražnja vrata s prozorom.
+        Part(root, PrimitiveType.Cube, "RearGlass", m.glass,
+            new Vector3(0f, bodyY + bodyH * 0.26f, -s.length * 0.5f - 0.01f), Quaternion.identity,
+            new Vector3(s.width * 0.8f, bodyH * 0.3f, 0.05f));
+
+        // Branik sprijeda.
+        Part(root, PrimitiveType.Cube, "BumperFront", m.chassis,
+            new Vector3(0f, bodyY - bodyH * 0.35f, s.length * 0.5f), Quaternion.identity,
+            new Vector3(s.width * 0.99f, bodyH * 0.2f, 0.2f));
+
+        AddWheels(root, s, m, new[] { s.wheelbase * 0.5f, -s.wheelbase * 0.5f });
+        AddLights(root, s, m, bodyY + bodyH * 0.1f, bodyH);
+    }
+
+    // ---------------------------------------------------------------
+    // Kamion: kabina + prikolica, 6 kotača
+    // ---------------------------------------------------------------
+    static void BuildTruck(Transform root, TrafficCarSpec s, Material body, Materials m)
+    {
+        float wr = s.wheelRadius;
+        float frontZ = s.length * 0.5f;
+
+        float cabLen = 2.5f;
+        float cabH = 2.5f;
+        float cabZ = frontZ - cabLen * 0.5f;
+        float cabY = wr + cabH * 0.42f;
+
+        // Kabina (u boji).
+        Part(root, PrimitiveType.Cube, "Cab", body,
+            new Vector3(0f, cabY, cabZ), Quaternion.identity,
+            new Vector3(s.width, cabH, cabLen));
+
+        // Vjetrobransko staklo kabine.
+        Part(root, PrimitiveType.Cube, "CabGlass", m.glass,
+            new Vector3(0f, cabY + cabH * 0.22f, frontZ - 0.03f), Quaternion.identity,
+            new Vector3(s.width * 0.86f, cabH * 0.34f, 0.06f));
+
+        // Bočna stakla kabine.
+        Part(root, PrimitiveType.Cube, "CabSideL", m.glass,
+            new Vector3(-s.width * 0.5f - 0.01f, cabY + cabH * 0.2f, cabZ + 0.35f), Quaternion.identity,
+            new Vector3(0.04f, cabH * 0.28f, 1.0f));
+        Part(root, PrimitiveType.Cube, "CabSideR", m.glass,
+            new Vector3(s.width * 0.5f + 0.01f, cabY + cabH * 0.2f, cabZ + 0.35f), Quaternion.identity,
+            new Vector3(0.04f, cabH * 0.28f, 1.0f));
+
+        // Prikolica (bijela kutija) - malo niža od kabine, s razmakom iza kabine.
+        float trailerLen = s.length - cabLen - 0.6f;
+        float trailerH = s.height * 0.8f;
+        float trailerZ = -s.length * 0.5f + trailerLen * 0.5f;
+        Part(root, PrimitiveType.Cube, "Trailer", m.cargo,
+            new Vector3(0f, wr + trailerH * 0.5f + 0.35f, trailerZ), Quaternion.identity,
+            new Vector3(s.width, trailerH, trailerLen));
+
+        // Kuka / spojnica.
+        Part(root, PrimitiveType.Cube, "Hitch", m.chassis,
+            new Vector3(0f, wr + 0.35f, cabZ - cabLen * 0.5f - 0.3f), Quaternion.identity,
+            new Vector3(0.5f, 0.2f, 0.6f));
+
+        // Branik kabine.
+        Part(root, PrimitiveType.Cube, "BumperFront", m.chassis,
+            new Vector3(0f, wr + 0.45f, frontZ), Quaternion.identity,
+            new Vector3(s.width * 1.0f, 0.5f, 0.25f));
+
+        // Kotači: prednja osovina + dvije stražnje (6 kotača).
+        AddWheels(root, s, m, new[] { s.wheelbase * 0.5f, -s.wheelbase * 0.5f, -s.wheelbase * 0.5f - 1.3f });
+
+        AddLights(root, s, m, wr + 0.7f, 0.9f);
+    }
+
+    // ---------------------------------------------------------------
+    // Zajednički dijelovi
+    // ---------------------------------------------------------------
+
+    // Kotači na zadanim Z pozicijama osovina (guma + naplatak).
+    static void AddWheels(Transform root, TrafficCarSpec s, Materials m, float[] axleZ)
+    {
+        float wr = s.wheelRadius;
+        float tyreWidth = 0.12f;
+        var tyreScale = new Vector3(wr * 2f, tyreWidth, wr * 2f);   // cylinder: visina je po Y
+        var hubScale = new Vector3(wr * 1.4f, tyreWidth + 0.02f, wr * 1.4f);
+        var rotate = Quaternion.Euler(0f, 0f, 90f);                 // cylinder leži na boku
+
+        // Kotači stoje na vanjskom rubu karoserije - inače se ne vide iz perspektive vozača.
+        float halfTrack = s.width * 0.5f - 0.02f;
+
+        foreach (float z in axleZ)
+        {
+            for (int side = 0; side < 2; side++)
+            {
+                float dir = side == 0 ? -1f : 1f;
+                float x = dir * halfTrack;
+                Part(root, PrimitiveType.Cylinder, "Tyre", m.wheel,
+                    new Vector3(x, wr, z), rotate, tyreScale);
+                Part(root, PrimitiveType.Cylinder, "Hub", m.hub,
+                    new Vector3(x + dir * 0.01f, wr, z), rotate, hubScale);
+            }
+        }
+    }
+
+    // Prednja i stražnja svjetla.
+    static void AddLights(Transform root, TrafficCarSpec s, Materials m, float lightY, float bodyHeight)
+    {
+        float x = s.width * 0.32f;
+        float lightH = Mathf.Clamp(bodyHeight * 0.16f, 0.1f, 0.3f);
+        float lightW = s.width * 0.2f;
+        float frontZ = s.length * 0.5f + 0.02f;
+        float rearZ = -s.length * 0.5f - 0.02f;
+
+        for (int i = 0; i < 2; i++)
+        {
+            float side = i == 0 ? -x : x;
+            Part(root, PrimitiveType.Cube, "Headlight", m.headlight,
+                new Vector3(side, lightY, frontZ), Quaternion.identity, new Vector3(lightW, lightH, 0.06f));
+            Part(root, PrimitiveType.Cube, "Taillight", m.taillight,
+                new Vector3(side, lightY, rearZ), Quaternion.identity, new Vector3(lightW, lightH, 0.06f));
+        }
     }
 
     static void Part(Transform parent, PrimitiveType type, string name, Material material,
@@ -95,7 +328,7 @@ public static class TrafficCarFactory
         go.name = name;
         go.layer = parent.gameObject.layer;
 
-        // Primitivi dolaze s colliderima - mi želimo samo jedan collider na korijenu.
+        // Primitivi dolaze s colliderima - želimo samo jedan collider na korijenu.
         var col = go.GetComponent<Collider>();
         if (col != null) Object.Destroy(col);
 

@@ -41,6 +41,7 @@ public class TrafficVehicle : MonoBehaviour
 
     public int Lane => lane;
     public float Distance => distance;
+    public float Length => length;
     public float Speed => speed;
     public float SpeedKmh => speed * 3.6f;
 

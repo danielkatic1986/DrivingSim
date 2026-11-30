@@ -40,14 +40,9 @@ public class TrafficManager : MonoBehaviour
     [Range(0f, 1f)]
     public float oncomingChance = 0.3f;
 
-    [Header("Brzine (m/s)")]
-    public Vector2 sameDirectionSpeed = new Vector2(25f, 33f);   // 90-119 km/h
-    public Vector2 oncomingSpeed = new Vector2(24f, 31f);
-
     [Header("Modeli")]
-    public float carLength = 4.5f;
-    public float carWidth = 1.8f;
-    public float carHeight = 1.5f;
+    [Tooltip("Tipovi vozila koji se pojavljuju - težine su u PickType().")]
+    public bool spawnTrucks = true;
 
     readonly List<TrafficVehicle> vehicles = new List<TrafficVehicle>();
     System.Random rng;
@@ -159,9 +154,15 @@ public class TrafficManager : MonoBehaviour
     bool TrySpawnOne(float playerDistance)
     {
         bool oncoming = rng.NextDouble() < oncomingChance;
+        TrafficVehicleType type = PickType();
+        TrafficCarSpec spec = TrafficCarFactory.Spec(type);
+
+        // Teretna vozila i kombiji voze vanjskom (desnom) trakom - kao u stvarnom prometu.
+        bool slowLane = type == TrafficVehicleType.Truck || type == TrafficVehicleType.Van;
+        int laneIndex = slowLane ? 1 : rng.Next(0, HighwayGenerator.LanesPerDirection);
         int lane = oncoming
-            ? HighwayGenerator.LanesPerDirection + rng.Next(0, HighwayGenerator.LanesPerDirection)
-            : rng.Next(0, HighwayGenerator.LanesPerDirection);
+            ? HighwayGenerator.LanesPerDirection + laneIndex
+            : laneIndex;
 
         float min = Mathf.Max(10f, playerDistance + spawnAheadRange.x);
         float max = playerDistance + spawnAheadRange.y;
@@ -169,28 +170,52 @@ public class TrafficManager : MonoBehaviour
 
         float distance = min + (float)rng.NextDouble() * (max - min);
 
-        // Ne smije se pojaviti preblizu drugom vozilu u istoj traci.
+        // Ne smije se pojaviti preblizu drugom vozilu u istoj traci (razmak + duljine).
         for (int i = 0; i < vehicles.Count; i++)
         {
             var other = vehicles[i];
             if (other == null || other.Lane != lane) continue;
-            if (Mathf.Abs(other.Distance - distance) < minSpacing) return false;
+            float needed = minSpacing + (spec.length + other.Length) * 0.5f;
+            if (Mathf.Abs(other.Distance - distance) < needed) return false;
         }
 
         // Ni preblizu autu igrača (ako je ista traka).
-        if (lane < HighwayGenerator.LanesPerDirection && Mathf.Abs(distance - playerDistance) < minSpacing)
+        if (!oncoming && Mathf.Abs(distance - playerDistance) < minSpacing + spec.length * 0.5f)
             return false;
 
-        Vector2 speedRange = oncoming ? oncomingSpeed : sameDirectionSpeed;
-        float speed = Mathf.Lerp(speedRange.x, speedRange.y, (float)rng.NextDouble());
+        float speed = Mathf.Lerp(SpeedRange(type).x, SpeedRange(type).y, (float)rng.NextDouble());
+        if (oncoming) speed *= 0.95f; // suprotni smjer malo sporiji
 
         Material body = bodyMaterials[rng.Next(bodyMaterials.Length)];
         counter++;
         var vehicle = TrafficCarFactory.Create(
-            carRoot, $"TrafficCar_{counter:000}", body, materials, carLength, carWidth, carHeight);
+            carRoot, $"{type}_{counter:000}", type, body, materials);
         vehicle.Init(highway, lane, distance, speed); // odmah ga postavi na traku
         vehicles.Add(vehicle);
         return true;
+    }
+
+    // Tip vozila po težinama: najviše osobnih auta, kamiona najmanje.
+    TrafficVehicleType PickType()
+    {
+        double r = rng.NextDouble();
+        if (r < 0.28) return TrafficVehicleType.Hatchback;
+        if (r < 0.62) return TrafficVehicleType.Sedan;
+        if (r < 0.80) return TrafficVehicleType.Suv;
+        if (r < 0.92) return TrafficVehicleType.Van;
+        return spawnTrucks ? TrafficVehicleType.Truck : TrafficVehicleType.Sedan;
+    }
+
+    // Brzine po tipu vozila (m/s).
+    static Vector2 SpeedRange(TrafficVehicleType type)
+    {
+        switch (type)
+        {
+            case TrafficVehicleType.Truck: return new Vector2(19f, 23f);   // 68-83 km/h
+            case TrafficVehicleType.Van: return new Vector2(24f, 29f);     // 86-104 km/h
+            case TrafficVehicleType.Suv: return new Vector2(26f, 32f);     // 94-115 km/h
+            default: return new Vector2(27f, 33f);                          // 97-119 km/h
+        }
     }
 
     void DestroyVehicleAt(int index)
@@ -203,8 +228,11 @@ public class TrafficManager : MonoBehaviour
     // Materijali se stvaraju jednom i dijele - nema alokacije po vozilu.
     void BuildMaterials()
     {
-        materials.wheel = Lit(new Color(0.08f, 0.08f, 0.09f));
-        materials.glass = Lit(new Color(0.18f, 0.22f, 0.28f));
+        materials.wheel = Lit(new Color(0.07f, 0.07f, 0.08f));
+        materials.hub = Lit(new Color(0.62f, 0.63f, 0.65f));
+        materials.glass = Lit(new Color(0.16f, 0.20f, 0.26f));
+        materials.chassis = Lit(new Color(0.13f, 0.13f, 0.14f));
+        materials.cargo = Lit(new Color(0.86f, 0.87f, 0.88f));
         materials.headlight = Lit(new Color(1f, 0.97f, 0.85f), new Color(1f, 0.93f, 0.7f) * 2f);
         materials.taillight = Lit(new Color(0.65f, 0.05f, 0.05f), new Color(0.8f, 0.05f, 0.05f) * 1.5f);
 
@@ -242,6 +270,9 @@ public class TrafficManager : MonoBehaviour
             foreach (var m in bodyMaterials)
                 if (m != null) Destroy(m);
         if (materials.wheel != null) Destroy(materials.wheel);
+        if (materials.hub != null) Destroy(materials.hub);
+        if (materials.chassis != null) Destroy(materials.chassis);
+        if (materials.cargo != null) Destroy(materials.cargo);
         if (materials.glass != null) Destroy(materials.glass);
         if (materials.headlight != null) Destroy(materials.headlight);
         if (materials.taillight != null) Destroy(materials.taillight);
