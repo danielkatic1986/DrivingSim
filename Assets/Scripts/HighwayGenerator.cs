@@ -108,6 +108,8 @@ public class HighwayGenerator : MonoBehaviour
     public float lineWidth = 0.3f;
     [Tooltip("Visina asfalta (m).")]
     public float roadHeight = 0.03f;
+    [Tooltip("Koliko se trava (tlo) širi od ograde prema van (m). Drži tlo ispod pejzaža i kuća.")]
+    public float grassWidth = 80f;
 
     [Header("Putanja")]
     [Tooltip("Razmak točaka centrline (m).")]
@@ -339,17 +341,19 @@ public class HighwayGenerator : MonoBehaviour
         var houseRoofs = new HighwayMeshBuilder();
         var houseDoors = new HighwayMeshBuilder();
         var houseWindows = new HighwayMeshBuilder();
+        var ground = new HighwayMeshBuilder();
 
         var go = new GameObject("HighwayChunk_" + chunkIndex);
         go.transform.SetParent(transform, false);
 
         for (int i = i0; i < i1; i++)
         {
-            AddSegment(road, shoulders, median, guard, lines, walls, slab, i);
+            AddSegment(road, shoulders, median, guard, lines, walls, slab, ground, i);
             AddScenery(go, houseWalls, houseRoofs, houseDoors, houseWindows, i);
             AddBarrierColliders(go, i);
         }
 
+        AttachMesh(go, "Ground", ground, grassMaterial, false);
         AttachMesh(go, "Road", road, roadMaterial, true);
         AttachMesh(go, "Shoulders", shoulders, concreteMaterial, true);
         AttachMesh(go, "Median", median, concreteMaterial, false);
@@ -378,7 +382,7 @@ public class HighwayGenerator : MonoBehaviour
             go.AddComponent<MeshCollider>().sharedMesh = mesh;
     }
 
-    void AddSegment(HighwayMeshBuilder road, HighwayMeshBuilder shoulders, HighwayMeshBuilder median, HighwayMeshBuilder guard, HighwayMeshBuilder lines, HighwayMeshBuilder walls, HighwayMeshBuilder slab, int i)
+    void AddSegment(HighwayMeshBuilder road, HighwayMeshBuilder shoulders, HighwayMeshBuilder median, HighwayMeshBuilder guard, HighwayMeshBuilder lines, HighwayMeshBuilder walls, HighwayMeshBuilder slab, HighwayMeshBuilder ground, int i)
     {
         HighwayPathPoint p0 = path[i];
         HighwayPathPoint p1 = path[i + 1];
@@ -391,6 +395,11 @@ public class HighwayGenerator : MonoBehaviour
 
         // Asfalt (2+2 trake).
         AddStrip(road, p0, p1, r0, r1, -roadHalfWidth, roadHalfWidth, h, false);
+
+        // Tlo (trava) iza ograda - bez njega svijet izvan ceste nema podlogu.
+        float groundInner = guardrailOffset + guardrailThickness * 0.5f;
+        AddStrip(ground, p0, p1, r0, r1, groundInner, grassWidth, -0.05f, false);
+        AddStrip(ground, p0, p1, r0, r1, -grassWidth, -groundInner, -0.05f, false);
 
         // Pločnici (ramena) uz oba ruba ceste.
         float shw = roadHalfWidth + shoulderWidth;

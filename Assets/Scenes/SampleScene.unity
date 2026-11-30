@@ -1312,7 +1312,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 742567331}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 94b88db16423ec4a7816ebe376f3dcf7, type: 3}
   m_Name: 
@@ -1350,6 +1350,7 @@ MonoBehaviour:
   guardrailThickness: 0.5
   lineWidth: 0.3
   roadHeight: 0.03
+  grassWidth: 80
   stepLength: 5
   turnChance: 0.015
   turnStep: 0.6
@@ -1612,7 +1613,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &1256923509
 Transform:
   m_ObjectHideFlags: 0
