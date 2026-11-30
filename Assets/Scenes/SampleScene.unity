@@ -1362,6 +1362,7 @@ MonoBehaviour:
   halfLength: 400
   chunkLength: 125
   spawnLaneOffset: 6.25
+  spawnPathIndex: 12
   treePrefabs:
   - {fileID: 8934663408817415381, guid: 0e4df4580952aab5ebfe7e495ff1d3b1, type: 3}
   - {fileID: 3392995057969524965, guid: 960c348bc9c813eaa8de6158779291bf, type: 3}

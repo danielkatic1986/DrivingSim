@@ -118,6 +118,57 @@ public class CarController : MonoBehaviour
 
         transform.position = spawnPosition;
         transform.rotation = spawnRotation;
+
+        StartCoroutine(SnapSpawnToGround());
+    }
+
+    // Cesta se gradi proceduralno u prvim frameovima, pa spawn točka zna biti iznad
+    // praznine. Pričekaj da podloga postoji i spusti auto na stvarnu visinu ceste.
+    System.Collections.IEnumerator SnapSpawnToGround()
+    {
+        const int maxFrames = 180;
+        for (int i = 0; i < maxFrames; i++)
+        {
+            if (TryGetGroundHeight(spawnPosition, out float groundY))
+            {
+                spawnPosition.y = groundY + spawnRideHeight;
+
+                // Ako auto još stoji na spawnu (nije se odmaknuo), prebaci ga na tlo.
+                Vector3 flatCar = new Vector3(transform.position.x, 0f, transform.position.z);
+                Vector3 flatSpawn = new Vector3(spawnPosition.x, 0f, spawnPosition.z);
+                if (Vector3.Distance(flatCar, flatSpawn) < 2f)
+                {
+                    rb.linearVelocity = Vector3.zero;
+                    rb.angularVelocity = Vector3.zero;
+                    transform.position = spawnPosition;
+                    transform.rotation = spawnRotation;
+                }
+                Debug.Log($"CarController: spawn na tlu y={groundY:F2} (auto y={spawnPosition.y:F2}).");
+                yield break;
+            }
+            yield return null;
+        }
+        Debug.LogWarning("CarController: ispod spawn točke nema tla - auto će pasti. Provjeri generator ceste.");
+    }
+
+    // Najviši collider ispod zadane točke (osim vlastitih collidera auta).
+    bool TryGetGroundHeight(Vector3 worldPos, out float groundY)
+    {
+        const float up = 5f, down = 40f;
+        groundY = 0f;
+        bool found = false;
+        var hits = Physics.RaycastAll(worldPos + Vector3.up * up, Vector3.down, up + down, ~0, QueryTriggerInteraction.Ignore);
+        foreach (var h in hits)
+        {
+            if (h.collider == null) continue;
+            if (h.collider.transform.IsChildOf(transform)) continue; // vlastita karoserija
+            if (!found || h.point.y > groundY)
+            {
+                groundY = h.point.y;
+                found = true;
+            }
+        }
+        return found;
     }
 
     void Update()

@@ -140,6 +140,8 @@ public class HighwayGenerator : MonoBehaviour
     [Header("Spawn")]
     [Tooltip("Pomak desno od centra ceste za spawn (m). 6.25 = desna sjeverna traka.")]
     public float spawnLaneOffset = 6.25f;
+    [Tooltip("Na kojem koraku putanje auto počinje. Mora biti > 0 da cesta postoji i IZA auta (inače stražnji kotači vise u praznini).")]
+    public int spawnPathIndex = 12;
 
     [Header("Pejzaž")]
     [Tooltip("Prefabovi drveća koji se stavljaju uz cestu (deterministički nasumično).")]
@@ -193,9 +195,13 @@ public class HighwayGenerator : MonoBehaviour
 
         EnsurePath(0);
 
-        Vector3 right = new Vector3(Mathf.Cos(start.headingRad), 0f, -Mathf.Sin(start.headingRad));
-        SpawnPoint = start.pos + right * spawnLaneOffset;
-        SpawnHeading = start.headingRad;
+        // Auto ne smije stajati na samom početku ceste - inače su stražnji kotači iza
+        // prvog segmenta, u praznini, i auto se prevrne čim krene.
+        int spawnIdx = Mathf.Clamp(spawnPathIndex, 0, path.Count - 1);
+        HighwayPathPoint spawnStep = path[spawnIdx];
+        Vector3 right = new Vector3(Mathf.Cos(spawnStep.headingRad), 0f, -Mathf.Sin(spawnStep.headingRad));
+        SpawnPoint = spawnStep.pos + right * spawnLaneOffset;
+        SpawnHeading = spawnStep.headingRad;
 
         var wfc = GetComponent<WFCTileGenerator>();
         if (wfc != null)
@@ -354,8 +360,8 @@ public class HighwayGenerator : MonoBehaviour
         }
 
         AttachMesh(go, "Ground", ground, grassMaterial, false);
-        AttachMesh(go, "Road", road, roadMaterial, true);
-        AttachMesh(go, "Shoulders", shoulders, concreteMaterial, true);
+        AttachMesh(go, "Road", road, roadMaterial, false);
+        AttachMesh(go, "Shoulders", shoulders, concreteMaterial, false);
         AttachMesh(go, "Median", median, concreteMaterial, false);
         AttachMesh(go, "Guard", guard, concreteMaterial, false);
         AttachMesh(go, "Lines", lines, lineMaterial, false);
@@ -483,16 +489,21 @@ public class HighwayGenerator : MonoBehaviour
         float heading = p0.headingRad;
         float segLen = stepLength + 1f; // +1 preklapanje - bez pukotina
 
+        // Površina ceste (asfalt + pločnik) kao BoxCollider. Tanki MeshCollider je znao
+        // propustiti kotače i jitterati; box je stabilan i jeftin za WheelCollidere.
+        float surfaceHalf = guardrailOffset + 0.5f;
+        AddBarrierBox(chunk, mid, heading, new Vector3(surfaceHalf * 2f, 0.2f, segLen), 0f, roadHeight - 0.2f);
+
         AddBarrierBox(chunk, mid, heading, new Vector3(medianWidth + 0.2f, medianHeight, segLen), 0f);
         AddBarrierBox(chunk, mid, heading, new Vector3(guardrailThickness, guardrailHeight, segLen), guardrailOffset);
         AddBarrierBox(chunk, mid, heading, new Vector3(guardrailThickness, guardrailHeight, segLen), -guardrailOffset);
     }
 
-    void AddBarrierBox(GameObject chunk, Vector3 mid, float headingRad, Vector3 size, float offset)
+    void AddBarrierBox(GameObject chunk, Vector3 mid, float headingRad, Vector3 size, float offset, float yBottom = 0f)
     {
         Vector3 r = new Vector3(Mathf.Cos(headingRad), 0f, -Mathf.Sin(headingRad));
         Vector3 pos = mid + r * offset;
-        pos.y += size.y * 0.5f; // box sjedne na tlo (0..height), inače centriran na y=0 -> pola ukopan, auto preskoči
+        pos.y = yBottom + size.y * 0.5f; // donji rub boxa je na yBottom, inače centriran na y=0 -> pola ukopan
 
         var go = new GameObject("Barrier");
         go.transform.SetParent(chunk.transform, false);
