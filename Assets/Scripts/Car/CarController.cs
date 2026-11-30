@@ -1,8 +1,15 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-// Vozač auta: čita tipke (W/S/A/D) i tjera 4 WheelCollidera.
+// Vozač auta: čita tipke (W/S/A/D, Space, Shift, R) i tjera 4 WheelCollidera.
 // Pogon na stražnjim, skretanje na prednjim kotačima. Fizika ide u FixedUpdate.
+//
+// Pedale:
+//   W        - gas
+//   S        - kočnica dok se auto kreće naprijed, rikverc kad se zaustavi
+//   Space    - puna kočnica
+//   Shift    - ručna kočnica (samo stražnji kotači)
+//   R        - reset vozila na spawn
 [RequireComponent(typeof(Rigidbody))]
 public class CarController : MonoBehaviour
 {
@@ -17,26 +24,54 @@ public class CarController : MonoBehaviour
 
     [Header("Vožnja")]
     [Tooltip("Maksimalni okretni moment motora (Nm) po pogonskom kotaču.")]
-    public float motorTorque = 2500f;
+    public float motorTorque = 900f;
     [Tooltip("Maksimalna sila kočnice (Nm) po kotaču.")]
-    public float brakeTorque = 2500f;
+    public float brakeTorque = 3000f;
     [Tooltip("Maksimalni kut skretanja prednjih kotača (stupnjevi).")]
-    public float maxSteerAngle = 45f;
+    public float maxSteerAngle = 38f;
     [Tooltip("Brzina glađenja skretanja (stupnjevi/s). Veće = brži odziv volana.")]
-    public float steerSpeed = 130f;
-    [Tooltip("Maksimalna brzina naprijed (m/s) - limiter, sprječava tunneling kroz zidove.")]
-    public float maxSpeed = 55f;
+    public float steerSpeed = 140f;
+    [Tooltip("Koliko brže se volan vraća u sredinu kad se tipka otpusti.")]
+    public float steerReturnSpeedFactor = 1.8f;
+    [Tooltip("Maksimalna brzina naprijed (m/s) - motor tu priguši, limiter sprječava tunneling kroz zidove.")]
+    public float maxSpeed = 42f;
     [Tooltip("Pri ovoj brzini (m/s) skretanje je svedeno na highSpeedSteerFactor - protiv prevrtanja u zavoju.")]
-    public float steerReductionSpeed = 28f;
+    public float steerReductionSpeed = 22f;
     [Tooltip("Udio punog kuta skretanja pri velikoj brzini (0-1). Manje = stabilnije.")]
     [Range(0.1f, 1f)]
-    public float highSpeedSteerFactor = 0.35f;
+    public float highSpeedSteerFactor = 0.3f;
+
+    [Header("Otpor i prislanjanje")]
+    [Tooltip("Otpor zraka (N po (m/s)^2). Veće = auto sporije ubrzava i prirodnije usporava kad pustiš gas.")]
+    public float dragCoefficient = 4.5f;
+    [Tooltip("Downforce (N po (m/s)^2) - gura auto na cestu pri velikoj brzini, sprječava proklizavanje u zavoju.")]
+    public float downforceCoefficient = 2.0f;
+    [Tooltip("Kočenje motorom kad su sve tipke otpuštene, kao udio pune kočnice.")]
+    [Range(0f, 0.5f)]
+    public float engineBrakeFactor = 0.08f;
+
+    [Header("Rikverc i ručna kočnica")]
+    [Tooltip("Udio okretnog momenta dostupan u rikvercu.")]
+    [Range(0.1f, 1f)]
+    public float reverseTorqueFactor = 0.5f;
+    [Tooltip("Maksimalna brzina rikverca (m/s).")]
+    public float maxReverseSpeed = 8f;
+    [Tooltip("Sila kočnice na stražnjim kotačima kad je povučena ručna (Shift).")]
+    public float handbrakeTorque = 4000f;
 
     [Header("Stabilnost")]
     [Tooltip("Koliko se spušta težište ispod roota (m) - protiv prevrtanja.")]
-    public float centerOfMassDrop = 0.8f;
+    public float centerOfMassDrop = 0.55f;
     [Tooltip("Jakost anti-roll bara (N) - gura kotač s manjom kompresijom dolje, drži auto ravno u zavoju. 0 = isključeno.")]
-    public float antiRollForce = 9000f;
+    public float antiRollForce = 7000f;
+
+    [Header("Reset vozila")]
+    [Tooltip("Ako je uključeno, prevrnuti auto se sam vrati na cestu nakon autoResetDelay.")]
+    public bool autoResetWhenFlipped = true;
+    [Tooltip("Koliko sekundi auto smije biti prevrnut prije automatskog reseta.")]
+    public float autoResetDelay = 2.5f;
+    [Tooltip("Brzina (m/s) ispod koje se auto smatra zaustavljenim pri provjeri prevrtanja.")]
+    public float flipSpeedThreshold = 3f;
 
     [Header("Spawn")]
     [Tooltip("Ako je postavljen, auto se na Start spawna na njegov SpawnPoint (garantirana cesta).")]
@@ -48,10 +83,15 @@ public class CarController : MonoBehaviour
 
     Rigidbody rb;
     float currentSteerAngle;
+    Vector3 spawnPosition;
+    Quaternion spawnRotation;
+    float flippedTime;
 
     // Za kokpit (brzinomjer + rotacija volana).
     public float SpeedKmh => rb != null ? rb.linearVelocity.magnitude * 3.6f : 0f;
     public float SteerAngle => currentSteerAngle;
+    // Predznak brzine naprijed (m/s) - negativno = vožnja unatrag.
+    public float ForwardSpeed => rb != null ? Vector3.Dot(rb.linearVelocity, transform.forward) : 0f;
 
     void Start()
     {
@@ -61,76 +101,185 @@ public class CarController : MonoBehaviour
         if (highwayGenerator != null)
         {
             Vector3 p = highwayGenerator.SpawnPoint;
-            transform.position = new Vector3(p.x, p.y + spawnRideHeight, p.z);
-            transform.rotation = Quaternion.Euler(0f, highwayGenerator.SpawnHeading * Mathf.Rad2Deg, 0f);
+            spawnPosition = new Vector3(p.x, p.y + spawnRideHeight, p.z);
+            spawnRotation = Quaternion.Euler(0f, highwayGenerator.SpawnHeading * Mathf.Rad2Deg, 0f);
         }
         else if (wfcGenerator != null)
         {
             Vector3 p = wfcGenerator.SpawnPoint;
-            transform.position = new Vector3(p.x, p.y + spawnRideHeight, p.z);
-            transform.rotation = Quaternion.identity; // gleda niz cestu (+Z)
+            spawnPosition = new Vector3(p.x, p.y + spawnRideHeight, p.z);
+            spawnRotation = Quaternion.identity; // gleda niz cestu (+Z)
         }
+        else
+        {
+            spawnPosition = transform.position;
+            spawnRotation = transform.rotation;
+        }
+
+        transform.position = spawnPosition;
+        transform.rotation = spawnRotation;
     }
 
-    void FixedUpdate()
+    void Update()
     {
         if (!acceptInput) return;
 
         var kb = Keyboard.current;
+        if (kb != null && kb.rKey.wasPressedThisFrame)
+        {
+            ResetVehicle();
+            return;
+        }
+
+        CheckFlipped();
+    }
+
+    void FixedUpdate()
+    {
+        if (!acceptInput || rb == null) return;
+
+        var kb = Keyboard.current;
         if (kb == null) return;
 
-        bool gas = kb.wKey.isPressed;         // W = naprijed
-        bool reverse = kb.sKey.isPressed;     // S = rikverc
-        bool brakeKey = kb.spaceKey.isPressed; // Space = kočnica
+        bool gasKey = kb.wKey.isPressed;            // W = gas
+        bool brakeKey = kb.sKey.isPressed;          // S = kočnica / rikverc
+        bool fullBrakeKey = kb.spaceKey.isPressed;  // Space = puna kočnica
+        bool handbrakeKey = kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed;
         float steer = (kb.dKey.isPressed ? 1f : 0f) - (kb.aKey.isPressed ? 1f : 0f);
 
-        // Pogon/kočenje. Space koči (prioritet), inače W naprijed / S rikverc.
+        float forwardSpeed = Vector3.Dot(rb.linearVelocity, transform.forward);
+
+        // --- Pedale ---
+        // S koči dok se auto još kreće naprijed; rikverc uključuje tek kad se skoro zaustavio.
+        // Isto vrijedi za W dok se auto još kotrlja unatrag.
         float motor = 0f, brake = 0f;
-        if (brakeKey)
-            brake = brakeTorque;                           // Space -> puna kočnica
-        else if (gas)
-            motor = motorTorque;
-        else if (reverse)
-            motor = -motorTorque;
+        bool handbrakeOnly = false;
+
+        if (fullBrakeKey)
+        {
+            brake = brakeTorque;
+        }
+        else if (handbrakeKey)
+        {
+            // Ručna kočnica: blokira samo stražnje kotače, prednji i dalje mogu skretati.
+            brake = handbrakeTorque;
+            handbrakeOnly = true;
+        }
+        else if (gasKey)
+        {
+            if (forwardSpeed < -0.5f) brake = brakeTorque;                       // još se kotrlja unatrag
+            else motor = motorTorque * PowerFactor(forwardSpeed);
+        }
+        else if (brakeKey)
+        {
+            if (forwardSpeed > 0.5f) brake = brakeTorque * BrakeFactor(forwardSpeed); // servisna kočnica
+            else motor = -motorTorque * reverseTorqueFactor;                     // rikverc
+        }
         else
-            brake = brakeTorque * 0.1f;                    // otpuštene tipke -> blago usporavanje
+        {
+            brake = brakeTorque * engineBrakeFactor;                             // kočenje motorom
+        }
+
+        // Rikverc ne prelazi maxReverseSpeed.
+        if (motor < 0f && forwardSpeed < -maxReverseSpeed)
+            motor = 0f;
 
         rearLeft.motorTorque = motor;
         rearRight.motorTorque = motor;
 
-        foreach (var w in new[] { frontLeft, frontRight, rearLeft, rearRight })
-            w.brakeTorque = brake;
-
-        // Limiter brzine: iznad maxSpeed gasimo motor (i lagano kočimo) da auto ne
-        // prijeđe CCD granicu i ne prođe kroz zidove (tunneling).
-        if (rb.linearVelocity.sqrMagnitude > 1f)
+        if (handbrakeOnly)
         {
-            float forwardSpeed = Vector3.Dot(rb.linearVelocity, transform.forward);
-            if (forwardSpeed > maxSpeed)
-            {
-                rearLeft.motorTorque = 0f;
-                rearRight.motorTorque = 0f;
-                if (brake == 0f)
-                {
-                    rearLeft.brakeTorque = brakeTorque * 0.4f;
-                    rearRight.brakeTorque = brakeTorque * 0.4f;
-                }
-            }
+            frontLeft.brakeTorque = 0f;
+            frontRight.brakeTorque = 0f;
+            rearLeft.brakeTorque = brake;
+            rearRight.brakeTorque = brake;
+        }
+        else
+        {
+            frontLeft.brakeTorque = brake;
+            frontRight.brakeTorque = brake;
+            rearLeft.brakeTorque = brake;
+            rearRight.brakeTorque = brake;
+        }
+
+        float speed = rb.linearVelocity.magnitude;
+
+        // Limiter brzine: iznad maxSpeed gasimo motor da auto ne prijeđe CCD granicu
+        // i ne prođe kroz zidove (tunneling).
+        if (forwardSpeed > maxSpeed)
+        {
+            rearLeft.motorTorque = 0f;
+            rearRight.motorTorque = 0f;
+        }
+
+        // Otpor zraka (kvadratni) + prislanjanje na cestu - auto se prirodno zaustavlja
+        // kad pustiš gas i ostaje stabilan pri velikoj brzini.
+        if (speed > 0.1f)
+        {
+            rb.AddForce(-rb.linearVelocity * (dragCoefficient * speed), ForceMode.Force);
+            rb.AddForce(-transform.up * (downforceCoefficient * speed * speed), ForceMode.Force);
         }
 
         // Skretanje ovisno o brzini: pun kut pri sporoj vožnji, smanjen pri brzoj
-        // (manja bočna sila -> ne prevrće se u zavoju)
-        float speed = rb.linearVelocity.magnitude;
-        float t = Mathf.Clamp01(speed / steerReductionSpeed);
+        // (manja bočna sila -> ne prevrće se u zavoju). Pri rikvercu se kut ne smanjuje.
+        float speedForSteer = Mathf.Abs(forwardSpeed);
+        float t = Mathf.Clamp01(speedForSteer / steerReductionSpeed);
         float steerLimit = Mathf.Lerp(maxSteerAngle, maxSteerAngle * highSpeedSteerFactor, t);
         float targetAngle = steer * steerLimit;
-        currentSteerAngle = Mathf.MoveTowards(currentSteerAngle, targetAngle, steerSpeed * Time.fixedDeltaTime);
+
+        // Volan se vraća u sredinu brže nego što se okreće - osjećaj kao kod pravog auta.
+        bool returning = Mathf.Abs(targetAngle) < Mathf.Abs(currentSteerAngle);
+        float rate = steerSpeed * (returning ? steerReturnSpeedFactor : 1f);
+        currentSteerAngle = Mathf.MoveTowards(currentSteerAngle, targetAngle, rate * Time.fixedDeltaTime);
         frontLeft.steerAngle = currentSteerAngle;
         frontRight.steerAngle = currentSteerAngle;
 
         // Anti-roll barovi (prednji + stražnji) - drže auto ravno u zavoju.
         ApplyAntiRoll(frontLeft, frontRight);
         ApplyAntiRoll(rearLeft, rearRight);
+    }
+
+    // Okretni moment motora pada s brzinom (kao kod pravog motora). Nikad nije nula
+    // da auto može održavati brzinu, ali pri maxSpeed praktički samo održava.
+    float PowerFactor(float forwardSpeed)
+    {
+        float t = Mathf.Clamp01(Mathf.Max(0f, forwardSpeed) / maxSpeed);
+        return Mathf.Lerp(0.15f, 1f, 1f - t);
+    }
+
+    // Kočnica je slabija pri maloj brzini (nema blokiranja kotača i "zabadanja"),
+    // a puna pri velikoj - zaustavljanje traje dulje i djeluje kao pravo vozilo.
+    float BrakeFactor(float forwardSpeed)
+    {
+        return Mathf.Lerp(0.55f, 1f, Mathf.Clamp01(Mathf.Abs(forwardSpeed) / 15f));
+    }
+
+    // Vraća auto na spawn (tlocrt i rotaciju) i briše svu brzinu.
+    public void ResetVehicle()
+    {
+        if (rb == null) return;
+
+        rb.linearVelocity = Vector3.zero;
+        rb.angularVelocity = Vector3.zero;
+        transform.position = spawnPosition;
+        transform.rotation = spawnRotation;
+
+        currentSteerAngle = 0f;
+        if (frontLeft != null) frontLeft.steerAngle = 0f;
+        if (frontRight != null) frontRight.steerAngle = 0f;
+        flippedTime = 0f;
+    }
+
+    // Prevrnuti auto blokira vožnju - nakon autoResetDelay ga vratimo na cestu.
+    void CheckFlipped()
+    {
+        if (!autoResetWhenFlipped || rb == null) return;
+
+        bool flipped = transform.up.y < 0.2f && rb.linearVelocity.magnitude < flipSpeedThreshold;
+        flippedTime = flipped ? flippedTime + Time.deltaTime : 0f;
+
+        if (flippedTime >= autoResetDelay)
+            ResetVehicle();
     }
 
     // Anti-roll bar: razlika kompresije ovjesa lijevo/desno -> suprotna sila na
