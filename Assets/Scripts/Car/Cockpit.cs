@@ -754,16 +754,10 @@ public class Cockpit : MonoBehaviour
         nav.Build(car, c, size, needleMat);
     }
 
-    // Pogled lijevo/desno (Q/E) - npr. za desni retrovizor.
+    // Pogled lijevo/desno (Q/E ili desni stick) - npr. za desni retrovizor.
     void UpdateGlance()
     {
-        var kb = Keyboard.current;
-        float target = 0f;
-        if (kb != null)
-        {
-            if (kb.qKey.isPressed) target -= glanceAngle;
-            if (kb.eKey.isPressed) target += glanceAngle;
-        }
+        float target = DriverInput.Look * glanceAngle;
         glanceYaw = Mathf.MoveTowards(glanceYaw, target, glanceSpeed * Time.deltaTime);
     }
 

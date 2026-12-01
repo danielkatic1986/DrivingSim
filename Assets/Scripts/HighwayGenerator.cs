@@ -104,6 +104,9 @@ public class HighwayGenerator : MonoBehaviour
     public float guardrailHeight = 0.8f;
     [Tooltip("Debljina ograde (m).")]
     public float guardrailThickness = 0.5f;
+    [Tooltip("Za koliko su rezervni BoxCollideri ograda/medijane uvučeni iza vidljive plohe (m). " +
+             "Glavni sudar ide preko glatkog MeshCollidera ograde; boxevi samo sprečavaju prolazak kroz zid.")]
+    public float barrierRecess = 0.12f;
     [Tooltip("Širina bijele crte (m).")]
     public float lineWidth = 0.3f;
     [Tooltip("Visina asfalta (m).")]
@@ -470,8 +473,10 @@ public class HighwayGenerator : MonoBehaviour
         AttachMesh(go, "Ground", ground, grassMaterial, false);
         AttachMesh(go, "Road", road, roadMaterial, false);
         AttachMesh(go, "Shoulders", shoulders, concreteMaterial, false);
-        AttachMesh(go, "Median", median, concreteMaterial, false);
-        AttachMesh(go, "Guard", guard, concreteMaterial, false);
+        // Medijana i ograde imaju i MeshCollider: jedna neprekinuta ploha po chunku, pa
+        // auto glatko klizi uz zid (spojevi BoxCollidera su znali zakačiti auto i zaustaviti ga).
+        AttachMesh(go, "Median", median, concreteMaterial, true);
+        AttachMesh(go, "Guard", guard, concreteMaterial, true);
         AttachMesh(go, "Lines", lines, lineMaterial, false);
         AttachMesh(go, "TunnelWalls", walls, roadMaterial, false);
         AttachMesh(go, "TunnelSlab", slab, roadMaterial, false);
@@ -594,8 +599,13 @@ public class HighwayGenerator : MonoBehaviour
         AddStrip(b, p0, p1, r0, r1, Mathf.Min(near, far), Mathf.Max(near, far), -0.02f, true);
     }
 
-    // Fizičke prepreke (BoxCollider) - pouzdano zaustavljaju auto, za razliku od
-    // MeshCollidera na tankim plohama. Po segmentu: medijana + dvije ograde.
+    // Fizičke prepreke (BoxCollider). Površina ceste je box (stabilno za kotače).
+    // Medijana i ograde: glavni sudar je MeshCollider vidljivog zida (glatko klizanje);
+    // ovi boxevi su rezerva protiv prolaska kroz zid pri velikoj brzini - poravnati s
+    // tetivom segmenta (iste točke kao vidljivi zid) i uvučeni za barrierRecess, da se
+    // u normalnom struganju uopće ne dodiruju.
+    // (Prije su bili zakrenuti po smjeru p0 i produženi 1 m: u zavoju je početak svakog
+    // boxa virio par cm prema cesti i auto se na njemu naglo zaustavljao.)
     void AddBarrierColliders(GameObject chunk, int i)
     {
         HighwayPathPoint p0 = path[i];
@@ -610,9 +620,34 @@ public class HighwayGenerator : MonoBehaviour
         float surfaceHalf = guardrailOffset + 0.5f;
         AddBarrierBox(chunk, mid, heading, new Vector3(surfaceHalf * 2f, 0.2f, segLen), 0f, roadHeight - 0.2f, "RoadSurface");
 
-        AddBarrierBox(chunk, mid, heading, new Vector3(medianWidth + 0.2f, medianHeight, segLen), 0f);
-        AddBarrierBox(chunk, mid, heading, new Vector3(guardrailThickness, guardrailHeight, segLen), guardrailOffset);
-        AddBarrierBox(chunk, mid, heading, new Vector3(guardrailThickness, guardrailHeight, segLen), -guardrailOffset);
+        Vector3 r0 = new Vector3(Mathf.Cos(p0.headingRad), 0f, -Mathf.Sin(p0.headingRad));
+        Vector3 r1 = new Vector3(Mathf.Cos(p1.headingRad), 0f, -Mathf.Sin(p1.headingRad));
+        float rc = Mathf.Max(0f, barrierRecess);
+        AddBarrierSpan(chunk, p0, p1, r0, r1, 0f, Mathf.Max(0.1f, medianWidth - 2f * rc), medianHeight);
+        AddBarrierSpan(chunk, p0, p1, r0, r1, guardrailOffset + rc, guardrailThickness, guardrailHeight);
+        AddBarrierSpan(chunk, p0, p1, r0, r1, -(guardrailOffset + rc), guardrailThickness, guardrailHeight);
+    }
+
+    // Box od točke p0+r0*offset do p1+r1*offset (kao vidljivi zid), poravnat s tom tetivom.
+    void AddBarrierSpan(GameObject chunk, HighwayPathPoint p0, HighwayPathPoint p1, Vector3 r0, Vector3 r1,
+                        float offset, float width, float height, float yBottom = 0f, string goName = "Barrier")
+    {
+        Vector3 a = p0.pos + r0 * offset;
+        Vector3 b = p1.pos + r1 * offset;
+        Vector3 d = b - a;
+        d.y = 0f;
+        float len = d.magnitude;
+        if (len < 0.001f) return;
+
+        Vector3 pos = (a + b) * 0.5f;
+        pos.y = yBottom + height * 0.5f;
+
+        var go = new GameObject(goName);
+        go.transform.SetParent(chunk.transform, false);
+        go.transform.localPosition = pos;
+        go.transform.localRotation = Quaternion.LookRotation(d / len, Vector3.up);
+        go.transform.localScale = new Vector3(width, height, len);
+        go.AddComponent<BoxCollider>();
     }
 
     void AddBarrierBox(GameObject chunk, Vector3 mid, float headingRad, Vector3 size, float offset, float yBottom = 0f, string goName = "Barrier")

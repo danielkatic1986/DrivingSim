@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 // Gustoća prometa - koristi ju scenarij (ScenarioManager) i može se mijenjati u hodu.
 public enum TrafficLevel
@@ -63,8 +64,18 @@ public class TrafficManager : MonoBehaviour
         BuildMaterials();
     }
 
-    // Ako u sceni nema TrafficManager-a, postavi ga automatski.
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    // Ako u sceni nema TrafficManager-a, postavi ga automatski - nakon SVAKOG učitavanja
+    // scene (igra kreće iz glavnog izbornika, pa AfterSceneLoad sam ne bi bio dovoljan:
+    // on se pokreće samo za prvu scenu).
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void Init()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        SceneManager.sceneLoaded += OnSceneLoaded;
+    }
+
+    static void OnSceneLoaded(Scene scene, LoadSceneMode mode) => Bootstrap();
+
     static void Bootstrap()
     {
         if (FindAnyObjectByType<TrafficManager>() != null) return;

@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-// Vozač auta: čita tipke (W/S/A/D, Space, Shift, R) i tjera 4 WheelCollidera.
+// Vozač auta: čita tipkovnicu i kontroler preko DriverInput (gas/kočnica analogni) i tjera 4 WheelCollidera.
 // Pogon na stražnjim, skretanje na prednjim kotačima. Fizika ide u FixedUpdate.
 //
 // Pedale:
@@ -286,6 +286,8 @@ public class CarController : MonoBehaviour
 
     void Update()
     {
+        DriverInput.UpdateRumble();
+
         // Sigurnosna mreža: ako auto ipak propadne ispod svijeta, vrati ga na spawn.
         if (rb != null && !rb.isKinematic && transform.position.y < spawnPosition.y - 30f)
         {
@@ -295,8 +297,7 @@ public class CarController : MonoBehaviour
 
         if (!acceptInput) return;
 
-        var kb = Keyboard.current;
-        if (kb != null && !ControlsLocked && kb.rKey.wasPressedThisFrame)
+        if (!ControlsLocked && DriverInput.ResetPressed)
         {
             ResetVehicle();
             return;
@@ -338,13 +339,24 @@ public class CarController : MonoBehaviour
 
     void OnCollisionEnter(Collision collision)
     {
-        if (collision.relativeVelocity.magnitude < crashSpeedThreshold) return;
+        float impact = collision.relativeVelocity.magnitude;
+
+        // Vibracija kontrolera na svaki jači udarac (i u barijeru) - jača što je udarac jači.
+        if (impact > 3f)
+        {
+            float hit = Mathf.Clamp01(impact / 25f);
+            DriverInput.Rumble(0.35f + 0.65f * hit, 0.15f + 0.55f * hit, 0.2f + 0.3f * hit);
+        }
+
+        if (impact < crashSpeedThreshold) return;
         if (collision.collider.GetComponentInParent<TrafficVehicle>() == null) return;
 
         CrashCount++;
         LastCrashTime = Time.time;
         crashStabilizeAt = Time.time + crashStabilizeDelay;
     }
+
+    void OnDisable() => DriverInput.StopRumble();
 
     // Ako se nakon sudara auto vrti ili je nagnut, vrati ga u uspravan položaj
     // (zadrži smjer) i zaustavi rotaciju - vožnja se nastavlja bez 'vrtenja u mjestu'.
@@ -378,14 +390,14 @@ public class CarController : MonoBehaviour
             return;
         }
 
-        var kb = Keyboard.current;
-        if (kb == null) return;
-
-        bool gasKey = kb.wKey.isPressed;            // W = gas
-        bool brakeKey = kb.sKey.isPressed;          // S = kočnica / rikverc
-        bool fullBrakeKey = kb.spaceKey.isPressed;  // Space = puna kočnica
-        bool handbrakeKey = kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed;
-        float steer = (kb.dKey.isPressed ? 1f : 0f) - (kb.aKey.isPressed ? 1f : 0f);
+        // Tipkovnica + kontroler (vidi DriverInput). Gas i kočnica su analogni 0..1.
+        float throttleIn = DriverInput.Throttle;    // W / RT
+        float brakeIn = DriverInput.Brake;          // S / LT = kočnica / rikverc
+        bool gasKey = throttleIn > 0.01f;
+        bool brakeKey = brakeIn > 0.01f;
+        bool fullBrakeKey = DriverInput.FullBrake;  // Space / X
+        bool handbrakeKey = DriverInput.Handbrake;  // Shift / B
+        float steer = DriverInput.Steer;            // A-D / lijevi stick
 
         float forwardSpeed = Vector3.Dot(rb.linearVelocity, transform.forward);
 
@@ -408,19 +420,19 @@ public class CarController : MonoBehaviour
         else if (gasKey)
         {
             if (forwardSpeed < -0.5f) brake = brakeTorque;                       // još se kotrlja unatrag
-            else motor = motorTorque * PowerFactor(forwardSpeed) * SpeedHeadroom(forwardSpeed);
+            else motor = motorTorque * throttleIn * PowerFactor(forwardSpeed) * SpeedHeadroom(forwardSpeed);
         }
         else if (brakeKey)
         {
-            if (forwardSpeed > 0.5f) brake = brakeTorque * BrakeFactor(forwardSpeed); // servisna kočnica
-            else motor = -motorTorque * reverseTorqueFactor;                     // rikverc
+            if (forwardSpeed > 0.5f) brake = brakeTorque * brakeIn * BrakeFactor(forwardSpeed); // servisna kočnica
+            else motor = -motorTorque * reverseTorqueFactor * brakeIn;                     // rikverc
         }
         else
         {
             brake = brakeTorque * engineBrakeFactor;                             // kočenje motorom
         }
 
-        Throttle = gasKey || motor < 0f ? 1f : 0f;
+        Throttle = motor > 0f ? throttleIn : motor < 0f ? brakeIn : 0f;
 
         // Rikverc ne prelazi maxReverseSpeed.
         if (motor < 0f && forwardSpeed < -maxReverseSpeed)

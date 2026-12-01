@@ -146,9 +146,8 @@ public class ScenarioManager : MonoBehaviour
                 break;
 
             case State.Finished:
-                var kb = Keyboard.current;
-                if (resultsPanel != null && kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame))
-                    Restart();
+                // Enter i A na kontroleru idu kroz UI (Submit) na odabrani gumb.
+                if (resultsPanel != null) GamepadUI.KeepSelection(resultsPanel.transform);
                 break;
         }
     }
@@ -300,8 +299,11 @@ public class ScenarioManager : MonoBehaviour
         var score = Label(panel.transform, "Score", new Vector2(0f, -170f), new Vector2(760f, 70f), 46f, FontStyles.Bold);
         score.text = $"Ocjena: {Score} / 100 - {Grade(Score)}";
 
-        MakeButton(panel.transform, "Ponovi (Enter)", new Vector2(-190f, -280f), Restart);
+        var retry = MakeButton(panel.transform, "Ponovi (Enter / A)", new Vector2(-190f, -280f), Restart);
         MakeButton(panel.transform, "Glavni izbornik", new Vector2(190f, -280f), GoToMenu);
+
+        // Ponovi je odmah odabran: Enter / A ga aktivira, strelice / d-pad mijenjaju gumb.
+        if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(retry);
     }
 
     static void EnsureEventSystem()
@@ -337,7 +339,7 @@ public class ScenarioManager : MonoBehaviour
         return t;
     }
 
-    static void MakeButton(Transform parent, string text, Vector2 pos, UnityEngine.Events.UnityAction onClick)
+    static GameObject MakeButton(Transform parent, string text, Vector2 pos, UnityEngine.Events.UnityAction onClick)
     {
         var go = new GameObject("Button_" + text);
         go.transform.SetParent(parent, false);
@@ -352,5 +354,7 @@ public class ScenarioManager : MonoBehaviour
         var label = Label(go.transform, "Label", Vector2.zero, new Vector2(340f, 80f), 32f, FontStyles.Bold);
         label.text = text;
         label.outlineWidth = 0f;
+        MenuStyle.Apply(btn, new Vector2(360f, 80f));   // isti izgled kao gumbi izbornika
+        return go;
     }
 }
