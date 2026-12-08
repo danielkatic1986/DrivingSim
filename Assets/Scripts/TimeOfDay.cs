@@ -24,6 +24,10 @@ public class TimeOfDay : MonoBehaviour
 
     [Tooltip("Skybox materijal (Sky_Procedural).")]
     public Material skybox;
+    Camera[] fogCameras;
+    [Tooltip("Magla noću: najmanja svjetlina magle na ekranu (0-1).")]
+    public float fogNightBrightness = 0.06f;
+    float fogCamerasRefresh;
 
     [Tooltip("Volume profil za post-procesiranje (mora imati Color Adjustments).")]
     public VolumeProfile profile;
@@ -40,6 +44,26 @@ public class TimeOfDay : MonoBehaviour
     // Trenutni sat u danu (0-24), npr. za sat na ekranu u autu.
     public float CurrentHour => timeOfDay * 24f;
 
+    [Tooltip("Vrijeme stoji (npr. scenarij samo po danu ili samo po noći - vidi GameSettings).")]
+    public bool frozen;
+
+    // Početni sat kako je postavljen u sceni (prije SetHour).
+    public float SceneStartHour { get; private set; }
+    // Trenutna visina sunca (°) - npr. za automatska prednja svjetla.
+    public float SunElevation { get; private set; } = 90f;
+    // Trenutna prilagodba ekspozicije (EV) - noću negativna.
+    public float PostExposure { get; private set; }
+
+    void Awake() => SceneStartHour = startHour;
+
+    // Postavi sat (0-24). Može se zvati i prije Starta.
+    public void SetHour(float hour)
+    {
+        startHour = hour;
+        timeOfDay = Mathf.Repeat(hour / 24f, 1f);
+        if (sun != null) Apply(timeOfDay);
+    }
+
     void Start()
     {
         sun = GetComponent<Light>();
@@ -55,8 +79,11 @@ public class TimeOfDay : MonoBehaviour
 
     void Update()
     {
-        timeOfDay += Time.deltaTime / dayLength;
-        timeOfDay = Mathf.Repeat(timeOfDay, 1f);
+        if (!frozen)
+        {
+            timeOfDay += Time.deltaTime / dayLength;
+            timeOfDay = Mathf.Repeat(timeOfDay, 1f);
+        }
         Apply(timeOfDay);
     }
 
@@ -78,6 +105,8 @@ public class TimeOfDay : MonoBehaviour
         // Sunce: boja i intenzitet prate doba dana. Boju noću spuštamo skoro na
         // crno (ne samo intenzitet) da svjetlo sigurno prestane osvjetljavati objekte.
         float elevation = Mathf.Lerp(a.sunElevation, b.sunElevation, u);
+        SunElevation = elevation;
+        PostExposure = Mathf.Lerp(a.postExposure, b.postExposure, u);
         sun.color = Color.Lerp(a.color, b.color, u);
         sun.intensity = Mathf.Lerp(a.intensity, b.intensity, u);
         transform.rotation = Quaternion.Euler(elevation, -30f, 0f);
@@ -113,6 +142,39 @@ public class TimeOfDay : MonoBehaviour
 
         // Boja magle (distance haze) - noću gotovo crna da ne svijetli horizont.
         RenderSettings.fogColor = Color.Lerp(a.fogColor, b.fogColor, u);
+        if (GameSettings.Weather == WeatherMode.Fog)
+        {
+            // Magla je siva (bez plavog/narančastog tona neba).
+            Color f = RenderSettings.fogColor;
+            float g = f.r * 0.3f + f.g * 0.59f + f.b * 0.11f;
+            // Noću magla nije posve crna (raspršuje svjetla), ali je tamna: najmanja svjetlina
+            // fogNightBrightness. (Kompenzacija za postExposure je dala sivo nebo kao popodne -
+            // boja pozadine/magle očito ne ide kroz noćnu ekspoziciju.)
+            float minG = fogNightBrightness;
+            g = Mathf.Max(g, minG);
+            RenderSettings.fogColor = Color.Lerp(f, new Color(g, g, g), 0.7f);
+            RenderSettings.fogColor = new Color(Mathf.Max(RenderSettings.fogColor.r, minG),
+                                                Mathf.Max(RenderSettings.fogColor.g, minG),
+                                                Mathf.Max(RenderSettings.fogColor.b, minG * 1.04f));
+
+            // Unity magla ne pokriva nebo (skybox) - u magli kamere (i retrovizori) umjesto
+            // neba crtaju boju magle, pa je nebo sivo i nema sunca. Skybox ostaje za ambijent.
+            if (fogCameras == null || Time.unscaledTime >= fogCamerasRefresh)
+            {
+                // I kamere retrovizora (mogu biti isključene i renderirane ručno).
+                fogCameras = FindObjectsByType<Camera>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                fogCamerasRefresh = Time.unscaledTime + 2f;
+            }
+            foreach (var cam in fogCameras)
+            {
+                if (cam == null) continue;
+                if (cam.clearFlags == CameraClearFlags.Skybox || cam.clearFlags == CameraClearFlags.SolidColor)
+                {
+                    cam.clearFlags = CameraClearFlags.SolidColor;
+                    cam.backgroundColor = RenderSettings.fogColor;
+                }
+            }
+        }
 
         // Legacy ambient probe (glstate_lightmodel_ambient) engine uzorkuje iz skyboxa i NE
         // prati trilight boje ni ambientIntensity - zato ceste/pločnici/auto ostaju vidljivi.

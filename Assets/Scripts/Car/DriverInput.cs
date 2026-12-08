@@ -19,10 +19,13 @@ using UnityEngine.InputSystem.LowLevel;
 //   vraćanje na cestu   R            Y / Trokut
 //   pauza               Esc          Start / Options
 //   natrag u izborniku  Backspace    B / Krug        (u vožnji je B ručna kočnica)
+//   duga svjetla        G            klik desne palice (R3)
+//   način svjetala      H            Select / Share (AUTO / upaljena / ugašena)
+//   truba               T            klik lijeve palice (L3)
 //
 // Kontroleri koje Unity prepozna kao Gamepad (Xbox, PlayStation...) rade odmah.
 // Svaki drugi kontroler (Unity ga vidi samo kao Joystick, npr. GameSir na Linuxu) se
-// podesi jednom u igri (ControllerSetup, F1) - postavke se spremaju po modelu kontrolera.
+// podesi jednom u igri (Postavke > Podesi kontroler ili F1; jedna tipka: Postavke > Promijeni jednu tipku) - postavke se spremaju po modelu kontrolera.
 // Podešavanje se može napraviti i za prepoznati Gamepad, tada vrijedi ono.
 public static class DriverInput
 {
@@ -33,14 +36,14 @@ public static class DriverInput
     // Dok traje podešavanje kontrolera, igra ne dobiva nikakav ulaz.
     public static bool Suspended;
 
-    public enum Act { SteerRight, SteerLeft, Gas, Brake, FullBrake, Handbrake, LookRight, LookLeft, Reset, Pause, MenuUp, MenuDown, Submit, Back, Count }
+    public enum Act { SteerRight, SteerLeft, Gas, Brake, FullBrake, Handbrake, LookRight, LookLeft, Reset, Pause, MenuUp, MenuDown, Submit, Back, HighBeam, Horn, Lights, Count }
 
     // Nazivi radnji za prikaz (Postavke > tester). Redoslijed kao u Act.
     static readonly string[] ActLabel =
     {
         "volan desno", "volan lijevo", "gas", "kočnica", "puna kočnica", "ručna kočnica",
         "pogled desno", "pogled lijevo", "vrati na cestu", "pauza", "izbornik gore", "izbornik dolje",
-        "potvrdi", "natrag",
+        "potvrdi", "natrag", "duga svjetla", "truba", "svjetla",
     };
 
     static Keyboard Kb => Suspended ? null : Keyboard.current;
@@ -158,6 +161,21 @@ public static class DriverInput
     public static bool PausePressed =>
         (Kb != null && Kb.escapeKey.wasPressedThisFrame) || (Pad != null && Pad.startButton.wasPressedThisFrame) ||
         (Map != null && Map.D(Act.Pause));
+
+    // Duga svjetla uključi/isključi (Headlights).
+    public static bool HighBeamPressed =>
+        (Kb != null && Kb.gKey.wasPressedThisFrame) || (Pad != null && Pad.rightStickButton.wasPressedThisFrame) ||
+        (Map != null && Map.D(Act.HighBeam));
+
+    // Način svjetala (automatski / upaljena / ugašena): H / Select (Share, View).
+    public static bool LightsPressed =>
+        (Kb != null && Kb.hKey.wasPressedThisFrame) || (Pad != null && Pad.selectButton.wasPressedThisFrame) ||
+        (Map != null && Map.D(Act.Lights));
+
+    // Truba (drži): T / L3 (klik lijeve palice).
+    public static bool Horn =>
+        (Kb != null && Kb.tKey.isPressed) || (Pad != null && Pad.leftStickButton.isPressed) ||
+        (Map != null && Map.P(Act.Horn));
 
     // Natrag u izborniku (zatvori postavke, nastavi iz pauze).
     public static bool BackPressed =>
@@ -308,6 +326,48 @@ public static class DriverInput
         return m;
     }
 
+    public static string ActName(Act a) => (int)a < ActLabel.Length ? ActLabel[(int)a] : a.ToString();
+
+    // Trenutne veze za kontroler (kopija): spremljeno podešavanje, a za standardni Gamepad
+    // bez podešavanja - standardni raspored. Za promjenu samo jedne radnje (ControllerSetup).
+    public static Binding[] CurrentBindings(InputDevice d)
+    {
+        var res = new Binding[(int)Act.Count];
+        if (d == null) return res;
+        var m = GetMapping(d);
+        if (m != null)
+        {
+            for (int i = 0; i < res.Length; i++) res[i] = m.b[i];
+            return res;
+        }
+        if (d is Gamepad)
+        {
+            void Def(Act a, string path, float rest, float peak)
+            {
+                var c = d.TryGetChildControl<AxisControl>(path);
+                if (c != null) res[(int)a] = new Binding { control = c, path = path, rest = rest, peak = peak };
+            }
+            Def(Act.SteerRight, "leftStick/x", 0f, 1f);
+            Def(Act.SteerLeft, "leftStick/x", 0f, -1f);
+            Def(Act.Gas, "rightTrigger", 0f, 1f);
+            Def(Act.Brake, "leftTrigger", 0f, 1f);
+            Def(Act.FullBrake, "buttonWest", 0f, 1f);
+            Def(Act.Handbrake, "buttonEast", 0f, 1f);
+            Def(Act.LookRight, "rightStick/x", 0f, 1f);
+            Def(Act.LookLeft, "rightStick/x", 0f, -1f);
+            Def(Act.Reset, "buttonNorth", 0f, 1f);
+            Def(Act.Pause, "start", 0f, 1f);
+            Def(Act.MenuUp, "dpad/up", 0f, 1f);
+            Def(Act.MenuDown, "dpad/down", 0f, 1f);
+            Def(Act.Submit, "buttonSouth", 0f, 1f);
+            Def(Act.Back, "buttonEast", 0f, 1f);
+            Def(Act.HighBeam, "rightStickButton", 0f, 1f);
+            Def(Act.Horn, "leftStickButton", 0f, 1f);
+            Def(Act.Lights, "select", 0f, 1f);
+        }
+        return res;
+    }
+
     // ControllerSetup sprema rezultat podešavanja.
     public static void SaveMapping(InputDevice d, Binding[] bindings)
     {
@@ -343,6 +403,7 @@ public static class DriverInput
             if (c == g.buttonNorth) return "vrati na cestu";
             if (c == g.buttonSouth) return "potvrdi";
             if (c == g.startButton) return "pauza";
+            if (c == g.rightStickButton) return "duga svjetla";
             if (c.parent == g.leftStick) return "volan";
             if (c.parent == g.rightStick) return "pogled";
             if (c.parent == g.dpad) return "izbornik";

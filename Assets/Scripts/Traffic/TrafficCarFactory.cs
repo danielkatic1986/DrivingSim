@@ -62,6 +62,8 @@ public static class TrafficCarFactory
         Material bodyMaterial, Materials shared, float yawOffset = 0f)
     {
         TrafficCarSpec spec = Spec(type);
+        Transform[] spinWheels = null;
+        float wheelRadius = spec.wheelRadius;
 
         var root = new GameObject(name);
         root.transform.SetParent(parent, false);
@@ -95,6 +97,7 @@ public static class TrafficCarFactory
             SeparateFlushParts(visual, root.transform);
             if (type == TrafficVehicleType.Truck)
                 CompleteTruckRear(visual, root.transform, shared.chassis);
+            spinWheels = SetupWheelSpin(visual, root.transform, shared, out wheelRadius);
         }
         else
         {
@@ -115,6 +118,7 @@ public static class TrafficCarFactory
 
         var vehicle = root.AddComponent<TrafficVehicle>();
         vehicle.Configure(spec.length, spec.width);
+        if (spinWheels != null) vehicle.SetWheels(spinWheels, wheelRadius);
         return vehicle;
     }
 
@@ -154,7 +158,9 @@ public static class TrafficCarFactory
 
             // Manji dijelovi više (tablica na rešetki, kvaka na vratima) - da ne ostanu u
             // istoj ravnini s većim dijelom na kojem leže.
-            float offset = Mathf.Clamp(0.003f / Mathf.Sqrt(Mathf.Max(area, 1e-6f)), 0.006f, 0.02f);
+            // Najmanje 2 cm: na 50-150 m preciznost dubinskog spremnika je nekoliko mm, pa su
+            // stakla i svjetla s 6 mm razmaka treperila na daljinu (izbliza nije bilo vidljivo).
+            float offset = Mathf.Clamp(0.004f / Mathf.Sqrt(Mathf.Max(area, 1e-6f)), 0.02f, 0.035f);
             mf.transform.position += root.TransformDirection(dir * offset);
         }
     }
@@ -188,6 +194,72 @@ public static class TrafficCarFactory
     }
 
     // Granice dijelova modela čije ime počinje (ili je točno) zadanim nazivom.
+    // Kotači iz modela (Wheel_N_D/L + Wheel_N_D/L_Rim) se moraju okretati - inače se pri
+    // vožnji čini da cesta klizi ispod auta. Guma i naplatak idu pod "Spin" držač u središtu
+    // kotača (okreće ga TrafficVehicle oko osi X), a na naplatak se dodaju tamni krakovi -
+    // jednobojni okrugli kotač se ne bi vidio da se vrti.
+    static Transform[] SetupWheelSpin(GameObject visual, Transform root, Materials m, out float radius)
+    {
+        radius = 0.32f;
+        var groups = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<Transform>>();
+        foreach (var mf in visual.GetComponentsInChildren<MeshFilter>(true))
+        {
+            string n = mf.gameObject.name;
+            if (!n.StartsWith("Wheel_")) continue;
+            string key = n.EndsWith("_Rim") ? n.Substring(0, n.Length - 4) : n;
+            if (!groups.TryGetValue(key, out var list)) groups[key] = list = new System.Collections.Generic.List<Transform>();
+            list.Add(mf.transform);
+        }
+        if (groups.Count == 0) return null;
+
+        var holders = new System.Collections.Generic.List<Transform>();
+        foreach (var g in groups)
+        {
+            Transform tyre = null, rim = null;
+            foreach (var t in g.Value) { if (t.name == g.Key) tyre = t; else rim = t; }
+            if (tyre == null) tyre = g.Value[0];
+            Bounds tb = LocalBounds(tyre.gameObject, root);
+            radius = tb.extents.y;
+
+            var holder = new GameObject(g.Key + "_Spin").transform;
+            holder.SetParent(root, false);
+            holder.localPosition = tb.center;
+            holder.localRotation = Quaternion.identity;
+            foreach (var t in g.Value) t.SetParent(holder, true);
+
+            // Krakovi na vanjskoj strani naplatka (3 trake = 6 krakova).
+            float side = Mathf.Sign(tb.center.x);
+            float faceX, rimR;
+            if (rim != null)
+            {
+                Bounds rb = LocalBounds(rim.gameObject, root);
+                faceX = rb.center.x + side * rb.extents.x;
+                rimR = rb.extents.y;
+            }
+            else
+            {
+                faceX = tb.center.x + side * tb.extents.x;
+                rimR = tb.extents.y * 0.6f;
+            }
+            for (int k = 0; k < 3; k++)
+            {
+                var bar = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                Object.DestroyImmediate(bar.GetComponent<Collider>());
+                bar.name = "Spoke";
+                bar.layer = root.gameObject.layer;
+                bar.transform.SetParent(holder, false);
+                bar.transform.localPosition = new Vector3(faceX + side * 0.004f - tb.center.x, 0f, 0f);
+                bar.transform.localRotation = Quaternion.Euler(k * 60f, 0f, 0f);
+                bar.transform.localScale = new Vector3(0.008f, rimR * 1.8f, rimR * 0.28f);
+                var r = bar.GetComponent<Renderer>();
+                r.sharedMaterial = m.chassis;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            holders.Add(holder);
+        }
+        return holders.ToArray();
+    }
+
     static bool TryPartBounds(GameObject visual, Transform space, string name, bool exact, out Bounds result)
     {
         result = new Bounds();

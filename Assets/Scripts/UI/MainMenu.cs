@@ -11,6 +11,7 @@ public class MainMenu : MonoBehaviour
     public string gameSceneName = "SampleScene";
 
     SettingsPanel settings;
+    ScenarioPanel scenarios;
     Button[] menuButtons;
 
     void Start()
@@ -23,6 +24,7 @@ public class MainMenu : MonoBehaviour
             SettingsPanel.InsertMenuButton(quit, "Postavke", OpenSettings);
             menuButtons = DirectButtons(root);
             settings = SettingsPanel.Create(root, quit, CloseSettings);
+            scenarios = ScenarioPanel.Create(root, quit, StartSelectedScenario, CloseSettings);
         }
         else Debug.LogWarning("[Menu] Nema gumba povezanog na QuitGame - gumb Postavke nije dodan.");
 
@@ -33,6 +35,11 @@ public class MainMenu : MonoBehaviour
     void Update()
     {
         if (ControllerSetup.IsRunning) return;
+        if (scenarios != null && scenarios.IsOpen)
+        {
+            if (DriverInput.PausePressed || DriverInput.BackPressed) scenarios.Back();
+            return;                                           // panel sam vodi odabir
+        }
         if (settings != null && settings.IsOpen)
         {
             bool pause = DriverInput.PausePressed;            // Esc / Start
@@ -66,8 +73,17 @@ public class MainMenu : MonoBehaviour
         return list.ToArray();
     }
 
+    // Vozi: prvo odabir scenarija (trening / zahtjevni / monotoni), pa učitavanje vožnje.
     public void PlayGame()
     {
+        if (scenarios == null || menuButtons == null) { StartSelectedScenario(); return; }
+        foreach (var b in menuButtons) b.gameObject.SetActive(false);
+        scenarios.Open();
+    }
+
+    void StartSelectedScenario()
+    {
+        Debug.Log($"[Menu] scenarij: {ScenarioCatalog.Current.name}");
         SceneManager.LoadScene(gameSceneName);
     }
 

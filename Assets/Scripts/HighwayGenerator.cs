@@ -134,6 +134,36 @@ public class HighwayGenerator : MonoBehaviour
     [Tooltip("Koliko su zidovi tunela van ograde (m).")]
     public float tunnelWallOffset = 0.5f;
 
+    [Header("Ograničenja brzine i znakovi")]
+    [Tooltip("Postavljaj prometne znakove uz cestu.")]
+    public bool buildSigns = true;
+    [Tooltip("Ograničenje na autocesti (km/h).")]
+    public int limitDefault = 130;
+    [Tooltip("Ograničenje u zavoju i ispred njega (km/h).")]
+    public int limitCurve = 110;
+    [Tooltip("Ograničenje u tunelu i ispred njega (km/h).")]
+    public int limitTunnel = 100;
+    [Tooltip("Koliko prije zavoja vrijedi ograničenje (m) - tu stoje znakovi.")]
+    public float curveLeadMeters = 150f;
+    [Tooltip("Koliko nakon zavoja još vrijedi ograničenje (m).")]
+    public float curveTrailMeters = 50f;
+    [Tooltip("Koliko prije tunela vrijedi ograničenje (m) - tu stoje znakovi.")]
+    public float tunnelLeadMeters = 200f;
+    [Tooltip("Koliko nakon tunela još vrijedi ograničenje (m).")]
+    public float tunnelTrailMeters = 20f;
+    [Tooltip("Ponovi znak ograničenja svakih toliko metara (ako se ne mijenja).")]
+    public float signRepeatMeters = 1500f;
+    [Tooltip("Udaljenost desnih znakova od centra ceste (m) - iza ograde.")]
+    public float signSideOffset = 11.3f;
+    [Tooltip("Ponovi znakove i lijevo, na srednjem zidu (na nekim autocestama se tako stavljaju).")]
+    public bool signsOnMedian = false;
+    [Tooltip("Zone ograničenja razmaknute manje od ovoga (m) se spajaju (bez 130 između).")]
+    public float mergeGapMeters = 400f;
+    [Tooltip("Ploča 'tunel + duljina + upali svjetla' toliko metara prije ulaza u tunel.")]
+    public float tunnelInfoMeters = 450f;
+    [Tooltip("Zaustavna crta i semafor toliko metara prije ulaza u tunel.")]
+    public float tunnelStopLineMeters = 25f;
+
     [Header("Streamanje")]
     [Tooltip("Dužina ceste koja se drži ispred/iza igrača (m).")]
     public float halfLength = 400f;
@@ -175,8 +205,15 @@ public class HighwayGenerator : MonoBehaviour
     int viewerIdx;
     int chunkSize;
     Dictionary<int, GameObject> chunks = new Dictionary<int, GameObject>();
+    RoadSigns signs;
 
     public Vector3 SpawnPoint { get; private set; }
+
+    [Header("Scenarij")]
+    [Tooltip("Seed i učestalost zavoja uzmi iz odabranog scenarija (ScenarioCatalog). Isključeno = seed 0.")]
+    public bool useScenarioSeed = true;
+    // Seed kojim je generirana putanja (upisuje se u dnevnik vožnje).
+    public int RoadSeed { get; private set; }
 
     // Zakret generatora oko osi Y (rad) - za pretvorbu smjera putanje u svjetski.
     float WorldYawRad => transform.eulerAngles.y * Mathf.Deg2Rad;
@@ -254,6 +291,183 @@ public class HighwayGenerator : MonoBehaviour
         return true;
     }
 
+    // ------------------------------------------------------------------
+    // Ograničenja brzine (javni API za SpeedMonitor, navigaciju i znakove)
+    // Zona počinje točno na znaku: curveLeadMeters prije zavoja, tunnelLeadMeters prije
+    // tunela; tunel ima prednost pred zavojem. Ovisi samo o putanji (deterministički).
+    // ------------------------------------------------------------------
+    public enum LimitReason { None, Curve, Tunnel }
+
+    public int GetSpeedLimit(int index) => GetSpeedLimit(index, out _);
+
+    // Ograničenje na koraku: kao RawLimit, ali kratki "procjepi" od 130 između dvije zone
+    // (npr. dva zavoja ili zavoj i tunel na manje od mergeGapMeters) se spajaju - inače se
+    // znakovi 110 / 130 / 110 izmjenjuju svakih par stotina metara i nemaju smisla.
+    public int GetSpeedLimit(int index, out LimitReason reason)
+    {
+        reason = LimitReason.None;
+        if (path.Count == 0) return limitDefault;
+        index = Mathf.Clamp(index, 0, path.Count - 1);
+        int raw = RawLimit(index, out reason);
+        if (raw != limitDefault) return raw;
+
+        int m = Mathf.CeilToInt(mergeGapMeters / stepLength);
+        int back = -1, fwd = -1;
+        LimitReason rb = LimitReason.None, rf = LimitReason.None;
+        for (int j = index - 1; j >= Mathf.Max(0, index - m); j--)
+        {
+            int l = RawLimit(j, out rb);
+            if (l != limitDefault) { back = l; break; }
+        }
+        if (back < 0) return limitDefault;
+        for (int j = index + 1; j <= index + m && j < path.Count; j++)
+        {
+            int l = RawLimit(j, out rf);
+            if (l != limitDefault) { fwd = l; break; }
+        }
+        if (fwd < 0) return limitDefault;
+        // Između zona vrijedi blaže od dva ograničenja (npr. 110 između zavoja i tunela).
+        if (back >= fwd) { reason = rb; return back; }
+        reason = rf;
+        return fwd;
+    }
+
+    readonly Dictionary<int, (int limit, LimitReason reason)> rawLimitCache = new Dictionary<int, (int, LimitReason)>();
+
+    int RawLimit(int index, out LimitReason reason)
+    {
+        if (rawLimitCache.TryGetValue(index, out var c)) { reason = c.reason; return c.limit; }
+        int l = ComputeRawLimit(index, out reason);
+        // Konačno je tek kad putanja postoji dovoljno daleko naprijed.
+        if (index + Mathf.CeilToInt(Mathf.Max(curveLeadMeters, tunnelLeadMeters) / stepLength) + 2 < path.Count)
+            rawLimitCache[index] = (l, reason);
+        return l;
+    }
+
+    int ComputeRawLimit(int index, out LimitReason reason)
+    {
+        reason = LimitReason.None;
+
+        int tLead = Mathf.CeilToInt(tunnelLeadMeters / stepLength);
+        int tTrail = Mathf.CeilToInt(tunnelTrailMeters / stepLength);
+        for (int j = Mathf.Max(0, index - tTrail); j <= index + tLead && j < path.Count; j++)
+            if (path[j].inTunnel) { reason = LimitReason.Tunnel; return limitTunnel; }
+
+        int cLead = Mathf.CeilToInt(curveLeadMeters / stepLength);
+        int cTrail = Mathf.CeilToInt(curveTrailMeters / stepLength);
+        for (int j = Mathf.Max(0, index - cTrail); j <= index + cLead && j + 1 < path.Count; j++)
+            if (CurveTurn(j) != 0) { reason = LimitReason.Curve; return limitCurve; }
+
+        return limitDefault;
+    }
+
+    // Ograničenje na mjestu (npr. auto igrača).
+    public int GetSpeedLimitAt(Vector3 worldPos) => GetSpeedLimit(GetNearestPathIndex(worldPos));
+
+    // +1 = putanja na koraku j skreće desno, -1 lijevo, 0 ravno.
+    int CurveTurn(int j)
+    {
+        float d = Mathf.DeltaAngle(path[j].headingRad * Mathf.Rad2Deg, path[j + 1].headingRad * Mathf.Rad2Deg);
+        return d > 0.01f ? 1 : d < -0.01f ? -1 : 0;
+    }
+
+    // Koliko koraka putanje unaprijed treba postojati da je ograničenje konačno.
+    int SignLeadSteps => Mathf.CeilToInt((Mathf.Max(Mathf.Max(curveLeadMeters, tunnelLeadMeters), tunnelInfoMeters)
+                                          + mergeGapMeters) / stepLength) + 4;
+
+    // Ulaz u tunel (u smjeru putanje) na koraku j: j je prvi korak u tunelu.
+    bool IsPortal(int j) => j > 0 && j < path.Count && path[j].inTunnel && !path[j - 1].inTunnel;
+
+    // Duljina tunela koji počinje na koraku j (m).
+    float TunnelLengthAt(int j)
+    {
+        float len = j * stepLength;
+        foreach (var t in tunnels)
+            if (len >= t.x - stepLength && len < t.y) return t.y - t.x;
+        return 0f;
+    }
+
+    // Zaustavna crta prvog tunela čiji je ulaz u [from, to] (m po ruti). Za događaj "tunel zatvoren".
+    public bool TryGetNextTunnelStopLine(float from, float to, out float stopLine)
+    {
+        stopLine = 0f;
+        int a = Mathf.Max(1, Mathf.CeilToInt(from / stepLength));
+        int b = Mathf.Min(path.Count - 1, Mathf.FloorToInt(to / stepLength));
+        for (int j = a; j <= b; j++)
+            if (IsPortal(j)) { stopLine = j * stepLength - tunnelStopLineMeters; return true; }
+        return false;
+    }
+
+    // Znakovi na koraku i: na početku (autocesta), na svakoj promjeni ograničenja
+    // (uz upozorenje na zavoj ili znak tunela) i ponovljeno svakih signRepeatMeters.
+    // Znak stoji desno, iza ograde (po želji i lijevo na srednjem zidu - signsOnMedian).
+    void AddSigns(GameObject chunk, int i)
+    {
+        HighwayPathPoint p = path[i];
+        if (p.inTunnel || i < 1) return;   // u tunelu nema stupova
+        if (signs == null) signs = new RoadSigns();
+        Vector3 rightDir = new Vector3(Mathf.Cos(p.headingRad), 0f, -Mathf.Sin(p.headingRad));
+        Quaternion signRot = Quaternion.Euler(0f, p.headingRad * Mathf.Rad2Deg, 0f);
+
+        // Pred tunelom: ploča s duljinom tunela i "upali svjetla".
+        int infoSteps = Mathf.RoundToInt(tunnelInfoMeters / stepLength);
+        if (IsPortal(i + infoSteps))
+        {
+            float len = TunnelLengthAt(i + infoSteps);
+            signs.CreateInfo(chunk.transform, p.pos + rightDir * signSideOffset, signRot, -0.05f,
+                             $"TUNEL\n{Mathf.RoundToInt(len / 10f) * 10} m\n<size=70%>UPALI SVJETLA</size>");
+            return;
+        }
+
+        // Zaustavna crta i semafor na ulazu u tunel (normalno zeleno; crveno = tunel zatvoren).
+        int lineSteps = Mathf.RoundToInt(tunnelStopLineMeters / stepLength);
+        if (IsPortal(i + lineSteps))
+        {
+            float lineDist = i * stepLength;
+            TunnelSignal.Create(chunk.transform, p.pos, signRot, rightDir, signSideOffset - 1.6f,
+                                medianWidth * 0.5f, medianHeight, roadHalfWidth, roadHeight, lineDist);
+            return;
+        }
+
+        int limit = GetSpeedLimit(i, out LimitReason reason);
+        int startIdx = spawnPathIndex + 6;   // ~30 m ispred auta na startu
+        var extra = RoadSigns.Extra.None;
+        bool place = false;
+
+        if (i == startIdx)
+        {
+            place = true;
+            extra = RoadSigns.Extra.Motorway;
+        }
+        else if (i > startIdx)
+        {
+            if (GetSpeedLimit(i - 1) != limit)
+            {
+                place = true;
+                if (reason == LimitReason.Tunnel) extra = RoadSigns.Extra.Tunnel;
+                else if (reason == LimitReason.Curve)
+                {
+                    int dir = 0;
+                    for (int j = i; j + 1 < path.Count && dir == 0 && j < i + SignLeadSteps; j++) dir = CurveTurn(j);
+                    extra = dir < 0 ? RoadSigns.Extra.CurveLeft : RoadSigns.Extra.CurveRight;
+                }
+            }
+            else
+            {
+                int rep = Mathf.Max(20, Mathf.RoundToInt(signRepeatMeters / stepLength));
+                if (i % rep == 0 && GetSpeedLimit(i - 10) == limit && GetSpeedLimit(i + 10) == limit)
+                    place = true;
+            }
+        }
+        if (!place) return;
+
+        Vector3 right = rightDir;
+        Quaternion rot = signRot;
+        signs.Create(chunk.transform, p.pos + right * signSideOffset, rot, -0.05f, limit, extra);
+        if (signsOnMedian)
+            signs.Create(chunk.transform, p.pos, rot, medianHeight, limit, extra);
+    }
+
     // Indeks koraka najbliži zadanoj svjetskoj poziciji (grubo + fino pretraživanje
     // cijele rute - ruta raste tijekom vožnje, pa se ne smije tražiti samo lokalno).
     public int GetNearestPathIndex(Vector3 worldPos)
@@ -280,6 +494,32 @@ public class HighwayGenerator : MonoBehaviour
         return best;
     }
 
+    // Položaj na ruti: prijeđeni put do točke (m, kao TrafficVehicle.Distance) i bočni
+    // pomak od sredine ceste (m, + = desno u smjeru putanje, tj. trake 0 i 1).
+    public bool TryGetRoutePosition(Vector3 worldPos, out float routeDistance, out float lateral)
+    {
+        routeDistance = 0f;
+        lateral = 0f;
+        if (path.Count < 2) return false;
+        int idx = GetNearestPathIndex(worldPos);
+        if (!TryGetPathPoint(idx, 0f, out Vector3 c, out float h)) return false;
+        Vector3 d = worldPos - c;
+        float along = d.x * Mathf.Sin(h) + d.z * Mathf.Cos(h);
+        lateral = d.x * Mathf.Cos(h) - d.z * Mathf.Sin(h);
+        routeDistance = Mathf.Max(0f, idx * stepLength + along);
+        return true;
+    }
+
+    // Traka na zadanom bočnom pomaku (-1 = izvan ceste u smjeru vožnje / suprotni kolnik).
+    public int LaneAtLateral(float lateral)
+    {
+        if (lateral <= 0f || lateral > roadHalfWidth + 0.5f)
+            return lateral <= 0f && lateral >= -(roadHalfWidth + 0.5f)
+                ? (Mathf.Abs(lateral) < medianWidth * 0.5f + LaneWidth ? 2 : 3)
+                : -1;
+        return lateral < medianWidth * 0.5f + LaneWidth ? 0 : 1;
+    }
+
     static float FlatSqrDistance(Vector3 a, Vector3 b)
     {
         float dx = a.x - b.x;
@@ -290,7 +530,12 @@ public class HighwayGenerator : MonoBehaviour
     void Awake()
     {
         chunkSize = Mathf.Max(1, Mathf.RoundToInt(chunkLength / stepLength));
-        rng = new System.Random(0);
+        // Izgled ceste ovisi o odabranom scenariju (seed + učestalost zavoja) - isti
+        // scenarij uvijek daje istu cestu. Pejzaž (kuće, drveće) ovisi o indeksu koraka.
+        var scenario = ScenarioCatalog.Current;
+        RoadSeed = useScenarioSeed ? scenario.roadSeed : 0;
+        if (useScenarioSeed && scenario.turnChance > 0f) turnChance = scenario.turnChance;
+        rng = new System.Random(RoadSeed);
 
         // Fallback materijali za kuće ako nisu dodijeljeni u Inspectoru.
         if (houseWallMaterial == null) houseWallMaterial = concreteMaterial;
@@ -350,7 +595,8 @@ public class HighwayGenerator : MonoBehaviour
 
     void EnsurePath(int upToIndex)
     {
-        int target = upToIndex + Mathf.RoundToInt(halfLength / stepLength) + chunkSize * 2;
+        int target = upToIndex + Mathf.RoundToInt(halfLength / stepLength) + chunkSize * 2
+                     + (buildSigns ? SignLeadSteps : 0);   // znakovi trebaju putanju ~200 m dalje
         while (path.Count <= target)
             ExtendPath();
     }
@@ -446,6 +692,8 @@ public class HighwayGenerator : MonoBehaviour
         // chunk ostaje djelomičan (rupa u cesti!) i nikad se ne dovrši.
         if (i1 - i0 < chunkSize) return null;
         if (i1 <= i0) return null;
+        // Za znakove: ograničenje ovisi o putanji do ~200 m unaprijed - čekaj da postoji.
+        if (buildSigns && path.Count <= i1 + SignLeadSteps) return null;
 
         var road = new HighwayMeshBuilder();
         var shoulders = new HighwayMeshBuilder();
@@ -468,6 +716,7 @@ public class HighwayGenerator : MonoBehaviour
             AddSegment(road, shoulders, median, guard, lines, walls, slab, ground, i);
             AddScenery(go, houseWalls, houseRoofs, houseDoors, houseWindows, i);
             AddBarrierColliders(go, i);
+            if (buildSigns) AddSigns(go, i);
         }
 
         AttachMesh(go, "Ground", ground, grassMaterial, false);

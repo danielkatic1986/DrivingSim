@@ -15,6 +15,7 @@ public class PauseMenu : MonoBehaviour
 
     bool paused;
     SettingsPanel settings;
+    StatsPanel stats;
     GameObject[] pauseItems;
 
     void Start()
@@ -28,7 +29,8 @@ public class PauseMenu : MonoBehaviour
             return;
         }
         var root = before.transform.parent;
-        SettingsPanel.InsertMenuButton(before, "Postavke", OpenSettings);
+        var settingsButton = SettingsPanel.InsertMenuButton(before, "Postavke", OpenSettings);
+        SettingsPanel.InsertMenuButton(settingsButton, "Statistika", OpenStats);   // iznad Postavki
 
         // Gumbi pauze se skrivaju dok su otvorene postavke (naslov PAUZA i pozadina ostaju).
         var items = new System.Collections.Generic.List<GameObject>();
@@ -37,6 +39,7 @@ public class PauseMenu : MonoBehaviour
         pauseItems = items.ToArray();
 
         settings = SettingsPanel.Create(root, before, CloseSettings);
+        stats = StatsPanel.Create(root, before, CloseSettings);
     }
 
     void Update()
@@ -48,12 +51,13 @@ public class PauseMenu : MonoBehaviour
         bool back = paused && DriverInput.BackPressed;     // B / Backspace - samo u pauzi
         if (pause || back)
         {
-            if (settings != null && settings.IsOpen) settings.Close();   // iz postavki natrag u pauzu
+            if (stats != null && stats.IsOpen) stats.Close();            // iz statistike natrag u pauzu
+            else if (settings != null && settings.IsOpen) settings.Close();   // iz postavki natrag u pauzu
             else if (pause) SetPaused(!paused);
             else SetPaused(false);                                       // B u pauzi = nastavi
         }
 
-        if (paused && panel != null && (settings == null || !settings.IsOpen))
+        if (paused && panel != null && (settings == null || !settings.IsOpen) && (stats == null || !stats.IsOpen))
             GamepadUI.KeepSelection(panel.transform);
     }
 
@@ -61,6 +65,7 @@ public class PauseMenu : MonoBehaviour
     {
         paused = value;
         if (!paused && settings != null && settings.IsOpen) settings.Close();
+        if (!paused && stats != null && stats.IsOpen) stats.Close();
         if (panel != null) panel.SetActive(paused);
         Time.timeScale = paused ? 0f : 1f;
 
@@ -79,6 +84,12 @@ public class PauseMenu : MonoBehaviour
     {
         foreach (var go in pauseItems) go.SetActive(false);
         settings.Open();
+    }
+
+    void OpenStats()
+    {
+        foreach (var go in pauseItems) go.SetActive(false);
+        stats.Open();
     }
 
     void CloseSettings()

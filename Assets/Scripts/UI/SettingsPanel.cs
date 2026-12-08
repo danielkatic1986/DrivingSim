@@ -17,7 +17,7 @@ public class SettingsPanel : MonoBehaviour
     public const float ButtonSpacing = 92f;
 
     Action onClose;
-    Button setupButton, clearButton;
+    Button setupButton, singleButton, clearButton;
     TextMeshProUGUI status, tester;
     string message;
     float messageUntil;
@@ -63,10 +63,12 @@ public class SettingsPanel : MonoBehaviour
         tester.color = new Color(0.8f, 0.8f, 0.8f, 1f);
 
         setupButton = MakeButton(template, "Podesi kontroler", new Vector2(0f, -40f), OnSetup);
-        clearButton = MakeButton(template, "Obriši podešavanje", new Vector2(0f, -40f - ButtonSpacing), OnClear);
-        MakeButton(template, "Natrag", new Vector2(0f, -40f - 2f * ButtonSpacing - 24f), Close);
+        singleButton = MakeButton(template, "Promijeni jednu tipku", new Vector2(0f, -40f - ButtonSpacing), OnSingle);
+        clearButton = MakeButton(template, "Obriši podešavanje", new Vector2(0f, -40f - 2f * ButtonSpacing), OnClear);
+        // Doba dana i vrijeme se biraju uz scenarij (Vozi > Uvjeti vožnje).
+        MakeButton(template, "Natrag", new Vector2(0f, -40f - 3f * ButtonSpacing - 24f), Close);
 
-        var hint = MakeText("Hint", new Vector2(0f, -360f), new Vector2(1300f, 40f), 24f, font);
+        var hint = MakeText("Hint", new Vector2(0f, -505f), new Vector2(1300f, 40f), 24f, font);
         hint.fontStyle = FontStyles.Normal;
         hint.color = new Color(0.75f, 0.75f, 0.75f, 1f);
         hint.text = "A / Enter = odaberi      B / Esc = natrag";
@@ -185,6 +187,21 @@ public class SettingsPanel : MonoBehaviour
             return;
         }
         ControllerSetup.Open(d, () =>
+        {
+            if (this != null && IsOpen) GamepadUI.SelectFirst(transform);
+        });
+    }
+
+    // Samo jedna radnja (npr. gas) - ostale veze ostaju.
+    void OnSingle()
+    {
+        var d = DriverInput.ActiveDevice;
+        if (d == null)
+        {
+            Flash("Spoji kontroler i pokušaj ponovno.");
+            return;
+        }
+        ControllerSetup.OpenPicker(d, () =>
         {
             if (this != null && IsOpen) GamepadUI.SelectFirst(transform);
         });

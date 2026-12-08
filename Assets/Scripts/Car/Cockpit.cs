@@ -344,6 +344,7 @@ public class Cockpit : MonoBehaviour
         car.ApplyBodyPhysics();   // i novi collideri (retrovizori) kližu uz zidove
         if (replaceLegacyBody) ReplaceLegacyBody();
         if (interiorLight) CreateInteriorLight();
+        IsolateCabinLighting();
 
         Debug.Log($"[Cockpit] modeli: interiorEuler={interiorEuler} exteriorEuler={exteriorEuler} " +
                   $"pomak={modelOffset.ToString("F2")} tlo={PhysicsGroundY():F2} kotači modela={modelWheels.Count}");
@@ -575,6 +576,8 @@ public class Cockpit : MonoBehaviour
         bool hasRg = TryNamedBounds(exteriorRoot, "RearGlass", out Bounds rg);
         bool hasRoof = TryNamedBounds(exteriorRoot, "Roof", out Bounds roof);
 
+        ClipDoorSeams();
+
         foreach (var mf in exteriorRoot.GetComponentsInChildren<MeshFilter>(true))
         {
             string n = mf.gameObject.name;
@@ -634,6 +637,40 @@ public class Cockpit : MonoBehaviour
             float roofHalf = Mathf.Min(-roof.min.x, roof.max.x);
             Panel("Headliner", new Vector3(-roofHalf, roof.min.y - 0.014f, roof.min.z),
                   new Vector3(roofHalf, roof.min.y - 0.003f, roof.max.z), softMat);
+        }
+    }
+
+    // Spoj vrata (DoorSeam) u modelu ide 13 cm iznad ruba vrata (BeltTrim) - iz kabine
+    // se vidi kao okomita "poluga" usred bočnog prozora. Odreži ga na visini ruba vrata.
+    void ClipDoorSeams()
+    {
+        float beltY = float.MaxValue;
+        foreach (var mf in exteriorRoot.GetComponentsInChildren<MeshFilter>(true))
+            if (mf.gameObject.name.StartsWith("BeltTrim"))
+                beltY = Mathf.Min(beltY, TrafficCarFactory.LocalBounds(mf.gameObject, car.transform).min.y);
+        if (beltY == float.MaxValue) return;
+
+        foreach (var mf in exteriorRoot.GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (!mf.gameObject.name.StartsWith("DoorSeam")) continue;
+            var mesh = mf.sharedMesh;
+            if (mesh == null || !mesh.isReadable)
+            {
+                foreach (var r in mf.GetComponents<Renderer>()) r.enabled = false;   // bez spoja
+                continue;
+            }
+            Matrix4x4 toCar = car.transform.worldToLocalMatrix * mf.transform.localToWorldMatrix;
+            Matrix4x4 fromCar = toCar.inverse;
+            var verts = mesh.vertices;
+            for (int i = 0; i < verts.Length; i++)
+            {
+                Vector3 c = toCar.MultiplyPoint3x4(verts[i]);
+                if (c.y > beltY) { c.y = beltY; verts[i] = fromCar.MultiplyPoint3x4(c); }
+            }
+            var copy = Instantiate(mesh);          // ne mijenjaj dijeljeni asset
+            copy.vertices = verts;
+            copy.RecalculateBounds();
+            mf.sharedMesh = copy;
         }
     }
 
@@ -787,49 +824,59 @@ public class Cockpit : MonoBehaviour
             if (shift > 0f) hubPos.z -= shift;
         }
 
+        // Materijali: obruč tamna koža, krakovi i jastuk tamnosiva plastika, srebrni ukrasi.
         if (wheelMat == null)
-            wheelMat = Lit("CockpitWheel", new Color(0.045f, 0.045f, 0.05f), smoothness: 0.35f);
+            wheelMat = Lit("CockpitWheel", new Color(0.085f, 0.08f, 0.078f), smoothness: 0.42f);
+        var spokeMat = Lit("CockpitWheelSpoke", new Color(0.16f, 0.165f, 0.175f), smoothness: 0.35f);
+        var padMat = Lit("CockpitWheelPad", new Color(0.11f, 0.11f, 0.115f), smoothness: 0.25f);
 
         var rig = new GameObject("SteeringWheelRig").transform;
         rig.SetParent(car.transform, false);
         rig.localPosition = hubPos;
         float a = steeringTilt * Mathf.Deg2Rad;
-        // lokalna +Z = os stupa (naprijed i dolje), XY = ravnina volana
+        // lokalna +Z = os stupa (naprijed i dolje, dalje od vozača), XY = ravnina volana
         rig.localRotation = Quaternion.LookRotation(new Vector3(0f, -Mathf.Sin(a), Mathf.Cos(a)), Vector3.up);
 
         var spin = new GameObject("SteeringWheel").transform;
         spin.SetParent(rig, false);
 
-        // obruč
+        // obruč (malo deblji dolje i gore nije potrebno - jednolik torus)
         var rim = new GameObject("Rim");
         rim.transform.SetParent(spin, false);
-        wheelRimMesh = TorusZ(radius, rimThickness * 0.5f, 56, 12);
+        wheelRimMesh = TorusZ(radius, rimThickness * 0.5f, 64, 14);
         rim.AddComponent<MeshFilter>().sharedMesh = wheelRimMesh;
         rim.AddComponent<MeshRenderer>().sharedMaterial = wheelMat;
 
-        // središte (jastuk)
-        var hub = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-        DestroyImmediate(hub.GetComponent<Collider>());
-        hub.name = "Hub";
-        hub.transform.SetParent(spin, false);
-        hub.transform.localPosition = new Vector3(0f, 0f, 0.012f);
-        hub.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);       // os valjka po Z
-        hub.transform.localScale = new Vector3(0.115f, 0.022f, 0.095f);
-        hub.GetComponent<Renderer>().sharedMaterial = interiorMat;
+        // Jastuk trube (zračni jastuk): zaobljeni "tanjur" malo prema vozaču, s rubom.
+        Part(spin, PrimitiveType.Cylinder, "HornPadBase", padMat, new Vector3(0f, -0.004f, 0.006f),
+             Quaternion.Euler(90f, 0f, 0f), new Vector3(0.15f, 0.018f, 0.125f));
+        Part(spin, PrimitiveType.Sphere, "HornPad", padMat, new Vector3(0f, -0.004f, -0.006f),
+             Quaternion.identity, new Vector3(0.138f, 0.112f, 0.03f));
+        // Znak na jastuku (srebrni prsten + središte).
+        Part(spin, PrimitiveType.Cylinder, "Emblem", chromeMat, new Vector3(0f, 0.004f, -0.021f),
+             Quaternion.Euler(90f, 0f, 0f), new Vector3(0.034f, 0.002f, 0.024f));
+        Part(spin, PrimitiveType.Cylinder, "EmblemCenter", padMat, new Vector3(0f, 0.004f, -0.0225f),
+             Quaternion.Euler(90f, 0f, 0f), new Vector3(0.024f, 0.002f, 0.015f));
 
-        // krakovi: lijevo, desno i dolje
-        foreach (float deg in new[] { 0f, 180f, 270f })
+        // Krakovi: lijevo, desno (široki, sa srebrnom letvicom) i dolje (dvostruki).
+        foreach (float deg in new[] { 0f, 180f })
         {
-            var spoke = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            DestroyImmediate(spoke.GetComponent<Collider>());
-            spoke.name = "Spoke";
-            spoke.transform.SetParent(spin, false);
-            float inner = 0.045f, len = radius - inner;
+            float inner = 0.06f, len = radius - inner;
             Vector3 dir = Quaternion.Euler(0f, 0f, deg) * Vector3.right;
-            spoke.transform.localPosition = dir * (inner + len * 0.5f) + new Vector3(0f, 0f, 0.006f);
-            spoke.transform.localRotation = Quaternion.Euler(0f, 0f, deg);
-            spoke.transform.localScale = new Vector3(len, deg == 270f ? 0.035f : 0.042f, 0.014f);
-            spoke.GetComponent<Renderer>().sharedMaterial = interiorMat;
+            Vector3 mid = dir * (inner + len * 0.5f) + new Vector3(0f, -0.012f, 0.004f);
+            Part(spin, PrimitiveType.Cube, "Spoke", spokeMat, mid, Quaternion.Euler(0f, 0f, deg),
+                 new Vector3(len, 0.05f, 0.016f));
+            Part(spin, PrimitiveType.Cube, "SpokeTrim", chromeMat, mid + new Vector3(0f, 0.008f, -0.009f),
+                 Quaternion.Euler(0f, 0f, deg), new Vector3(len * 0.8f, 0.006f, 0.002f));
+            // Tipke na kraku (komande na volanu).
+            Part(spin, PrimitiveType.Cube, "SpokeButtons", padMat, mid + dir * 0.012f + new Vector3(0f, -0.01f, -0.009f),
+                 Quaternion.Euler(0f, 0f, deg), new Vector3(0.03f, 0.018f, 0.003f));
+        }
+        foreach (float off in new[] { -0.022f, 0.022f })
+        {
+            float inner = 0.05f, len = radius - inner;
+            Part(spin, PrimitiveType.Cube, "SpokeLow", spokeMat, new Vector3(off, -(inner + len * 0.5f), 0.004f),
+                 Quaternion.identity, new Vector3(0.022f, len, 0.014f));
         }
 
         // stup volana - ne vrti se
@@ -899,6 +946,22 @@ public class Cockpit : MonoBehaviour
         bodyT.localPosition = new Vector3(0f, bodyT.localPosition.y, 0f);
         box.center = new Vector3(0f, c.y, 0f);
         Debug.Log($"[Cockpit] kutija za sudare: širina {2f * halfX:F2} m, duljina {2f * halfZ:F2} m");
+    }
+
+    // Dio volana od primitiva (bez collidera, bez sjene).
+    static void Part(Transform parent, PrimitiveType type, string name, Material mat,
+                     Vector3 localPos, Quaternion localRot, Vector3 scale)
+    {
+        var go = GameObject.CreatePrimitive(type);
+        DestroyImmediate(go.GetComponent<Collider>());
+        go.name = name;
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = localPos;
+        go.transform.localRotation = localRot;
+        go.transform.localScale = scale;
+        var r = go.GetComponent<Renderer>();
+        r.sharedMaterial = mat;
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
     }
 
     void HideByPrefix(Transform root, params string[] prefixes)
@@ -1207,6 +1270,22 @@ public class Cockpit : MonoBehaviour
         if (rend != null) rend.enabled = false;
     }
 
+    // Rendering layer kabine. Svjetla drugih vozila i vlastita prednja svjetla nemaju sjene,
+    // pa bi kroz karoseriju osvjetljavala unutrašnjost (mrlje u prostoru za noge koje
+    // trepere u prolazu). Auto igrača je zato na svom sloju: osvjetljavaju ga samo
+    // sunce/mjesec (directional) i svjetlo kabine. Traži "Rendering Layers" u URP assetu
+    // (PC_RPAsset: m_SupportsLightLayers = 1).
+    public const int CabinRenderingLayer = 1 << 1;
+
+    void IsolateCabinLighting()
+    {
+        foreach (var r in car.GetComponentsInChildren<Renderer>(true))
+            r.renderingLayerMask = (uint)CabinRenderingLayer;
+        foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None))
+            if (l.type == LightType.Directional) l.renderingLayerMask |= CabinRenderingLayer;
+        if (interiorLightGo != null) interiorLightGo.GetComponent<Light>().renderingLayerMask = CabinRenderingLayer | 1;
+    }
+
     void CreateInteriorLight()
     {
         if (interiorLightGo != null) return;
@@ -1220,6 +1299,8 @@ public class Cockpit : MonoBehaviour
         light.intensity = 0.14f;
         light.color = new Color(1f, 0.95f, 0.88f);
         light.shadows = LightShadows.None;
+        // Danju kroz prozore ulazi svjetlo neba - svjetlo kabine tada jače (samo sloj kabine).
+        interiorLightGo.AddComponent<CabinFillLight>().nightIntensity = light.intensity;
     }
 
     // Materijali interijera mapiraju se po imenu iz Blenderovog izvoza.
