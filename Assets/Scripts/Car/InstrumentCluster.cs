@@ -20,8 +20,16 @@ public class InstrumentCluster : MonoBehaviour
     public float[] gearRatios = { 3.60f, 2.19f, 1.41f, 1.12f, 0.92f, 0.78f };
     public float reverseRatio = 3.30f;
     public float finalDrive = 3.70f;
-    public float upshiftRpm = 5800f;
-    public float downshiftRpm = 2000f;
+    [Tooltip("Promjena u viši stupanj pri punom gasu (o/min).")]
+    public float upshiftRpm = 5000f;
+    [Tooltip("Promjena u viši stupanj pri laganom gasu / krstarenju (o/min).")]
+    public float upshiftLightRpm = 2300f;
+    [Tooltip("Promjena u niži stupanj pri punom gasu (kickdown, o/min).")]
+    public float downshiftRpm = 3000f;
+    [Tooltip("Promjena u niži stupanj bez gasa (o/min).")]
+    public float downshiftLightRpm = 1300f;
+    [Tooltip("Najmanji razmak između dvije promjene stupnja (s).")]
+    public float minShiftInterval = 0.7f;
 
     // Za bilježenje podataka ili HUD.
     public float EngineRpm { get; private set; }
@@ -33,6 +41,8 @@ public class InstrumentCluster : MonoBehaviour
     CarController car;
     Transform speedNeedle, rpmNeedle;
     TextMeshPro speedText, gearText;
+    TextMeshPro lowBeamText, highBeamText;   // kontrolne oznake svjetala između brojčanika
+    Headlights headlights;
     int gear = 1;
     float wheelRadius = 0.32f;
     int lastSpeed = -1;
@@ -52,6 +62,15 @@ public class InstrumentCluster : MonoBehaviour
         speedText.text = "0";
         gearText.text = "1";
         EngineRpm = idleRpm;
+
+        // Kontrolne oznake svjetala - između brojčanika, u gornjoj polovici (donju skriva volan).
+        Vector3 mid = (speedCenter + tachCenter) * 0.5f;
+        lowBeamText = Text(transform, "LowBeamTell", "SVJETLA", mid + new Vector3(0f, radius * 0.55f, -0.002f),
+                           radius * 0.12f, new Color(0.35f, 1f, 0.45f));
+        highBeamText = Text(transform, "HighBeamTell", "DUGA", mid + new Vector3(0f, radius * 0.30f, -0.002f),
+                            radius * 0.12f, new Color(0.35f, 0.6f, 1f));
+        lowBeamText.gameObject.SetActive(false);
+        highBeamText.gameObject.SetActive(false);
     }
 
     void Update()
@@ -67,35 +86,62 @@ public class InstrumentCluster : MonoBehaviour
         int s = Mathf.RoundToInt(kmh);
         if (s != lastSpeed) { lastSpeed = s; speedText.text = s.ToString(); }
         if (GearLabel != lastGear) { lastGear = GearLabel; gearText.text = GearLabel; }
+
+        if (headlights == null) headlights = car.GetComponent<Headlights>();
+        bool low = headlights != null && headlights.IsOn;
+        bool high = headlights != null && headlights.IsHighOn;
+        // Oznaka svjetala je uvijek vidljiva i pokazuje način: zeleno = svijetle,
+        // sivo AUTO = automatski (dan), narančasto = ručno ugašena.
+        if (lowBeamText != null && headlights != null)
+        {
+            string text; Color col;
+            switch (Headlights.CurrentMode)
+            {
+                case Headlights.Mode.Auto:
+                    text = low ? "SVJETLA  AUTO" : "AUTO";
+                    col = low ? new Color(0.35f, 1f, 0.45f) : new Color(0.55f, 0.58f, 0.62f);
+                    break;
+                case Headlights.Mode.On:
+                    text = "SVJETLA";
+                    col = new Color(0.35f, 1f, 0.45f);
+                    break;
+                default:
+                    text = "SVJETLA ISKLJ.";
+                    col = new Color(1f, 0.62f, 0.15f);
+                    break;
+            }
+            if (lowBeamText.text != text) lowBeamText.text = text;
+            if (lowBeamText.color != col) lowBeamText.color = col;
+            if (!lowBeamText.gameObject.activeSelf) lowBeamText.gameObject.SetActive(true);
+        }
+        if (highBeamText != null && highBeamText.gameObject.activeSelf != high) highBeamText.gameObject.SetActive(high);
     }
 
     void UpdateEngine()
     {
+        // Okretaji i stupanj dolaze iz pogona auta (Drivetrain) - isti koji daje vuču.
+        if (car.useDrivetrain && car.drivetrain != null)
+        {
+            EngineRpm = Mathf.Lerp(EngineRpm, car.drivetrain.Rpm, 1f - Mathf.Exp(-20f * Time.deltaTime));
+            GearLabel = car.ForwardSpeed < -0.3f ? "R" : car.drivetrain.GearLabel;
+            return;
+        }
+
+        // Stari model (bez Drivetraina): samo prikaz iz brzine kotača.
         float fwd = car.ForwardSpeed;
         float wheelRpm = Mathf.Abs(fwd) / (2f * Mathf.PI * wheelRadius) * 60f;
         float ratio;
-
-        if (fwd < -0.3f)
-        {
-            GearLabel = "R";
-            ratio = reverseRatio;
-        }
+        if (fwd < -0.3f) { GearLabel = "R"; ratio = reverseRatio; }
         else
         {
-            // Automatski mjenjač s histerezom.
             float atGear = wheelRpm * gearRatios[gear - 1] * finalDrive;
             if (atGear > upshiftRpm && gear < gearRatios.Length) gear++;
-            else if (atGear < downshiftRpm && gear > 1) gear--;
+            else if (atGear < downshiftLightRpm && gear > 1) gear--;
             GearLabel = gear.ToString();
             ratio = gearRatios[gear - 1];
         }
-
-        float target = wheelRpm * ratio * finalDrive;
-        // Kod polaska spojka proklizava - gas diže okretaje i dok auto stoji.
-        float launch = idleRpm + car.Throttle * 2200f * Mathf.Clamp01(1f - Mathf.Abs(fwd) / 6f);
-        target = Mathf.Clamp(Mathf.Max(target, launch, idleRpm), 0f, rpmMax);
-
-        EngineRpm = Mathf.Lerp(EngineRpm, target, 1f - Mathf.Exp(-10f * Time.deltaTime));
+        float target = Mathf.Max(wheelRpm * ratio * finalDrive, idleRpm);
+        EngineRpm = Mathf.Lerp(EngineRpm, Mathf.Min(target, rpmMax), 1f - Mathf.Exp(-10f * Time.deltaTime));
     }
 
     static void SetNeedle(Transform pivot, float fraction)

@@ -111,3 +111,7 @@ InitTestScene*.unity*
 
 # Blender generator metadata
 Tools/blender/__pycache__/
+
+# Dnevnici voznji (podaci ispitanika) - ne idu u git
+/SessionLogs/
+/Screenshots/

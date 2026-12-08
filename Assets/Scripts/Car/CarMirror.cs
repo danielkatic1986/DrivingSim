@@ -57,7 +57,9 @@ public class CarMirror : MonoBehaviour
 
         // Slika
         int texWidth = Mathf.Max(16, Mathf.RoundToInt(texHeight * glassSize.x / glassSize.y));
-        rt = new RenderTexture(texWidth, texHeight, 16) { name = name + "_RT" };
+        // 24-bitna dubina: sa 16 bita i near 0.05 na 20 m se ne razlikuju plohe bliže od ~12 cm
+        // (stakla kamiona, tanki dijelovi i sjene u retrovizoru su treperili).
+        rt = new RenderTexture(texWidth, texHeight, 24) { name = name + "_RT" };
         rt.Create();
 
         var camGo = new GameObject(name + "Camera");
@@ -67,7 +69,7 @@ public class CarMirror : MonoBehaviour
         cam = camGo.AddComponent<Camera>();
         cam.targetTexture = rt;
         cam.fieldOfView = verticalFov;
-        cam.nearClipPlane = 0.05f;
+        cam.nearClipPlane = 0.15f;   // veći near = bolja preciznost dubine (manje treperenja)
         cam.farClipPlane = 400f;
         cam.depth = -5f;
         cam.allowHDR = false;

@@ -23,6 +23,8 @@ public class ScenarioManager : MonoBehaviour
     public static ScenarioManager Active { get; private set; }
 
     [Header("Scenarij")]
+    [Tooltip("Naziv, opis, trajanje i događaje uzmi iz scenarija odabranog u izborniku (ScenarioCatalog).")]
+    public bool useSelectedScenario = true;
     public string scenarioName = "Autocesta";
     [TextArea] public string description =
         "Vozi autocestom do kraja scenarija.\nDrži se svoje trake i izbjegavaj sudare.";
@@ -58,7 +60,13 @@ public class ScenarioManager : MonoBehaviour
     public float AverageSpeedKmh => ElapsedSeconds > 1f ? DistanceMeters / ElapsedSeconds * 3.6f : 0f;
     public int Crashes => car != null ? car.CrashCount - crashesAtStart : 0;
     public int Resets => car != null ? car.ResetCount - resetsAtStart : 0;
-    public int Score => Mathf.Max(0, 100 - 15 * Crashes - 10 * Resets);
+    public int BarrierHits => car != null ? car.BarrierHits - barrierAtStart : 0;
+    public int SpeedViolations => speedMonitor != null ? speedMonitor.Violations : 0;
+    public float SecondsOverLimit => speedMonitor != null ? speedMonitor.SecondsOverLimit : 0f;
+    public SpeedMonitor Speed => speedMonitor;
+    public CriticalEventManager Events => events;
+    public ScenarioDefinition Definition { get; private set; }
+    public int Score => Mathf.Max(0, 100 - 15 * Crashes - 10 * Resets - 5 * SpeedViolations);
     public float Progress01 => goal == ScenarioGoal.Duration
         ? Mathf.Clamp01(ElapsedSeconds / Mathf.Max(1f, durationMinutes * 60f))
         : Mathf.Clamp01(DistanceMeters / Mathf.Max(1f, distanceKm * 1000f));
@@ -67,8 +75,14 @@ public class ScenarioManager : MonoBehaviour
     public event System.Action ScenarioFinished;
 
     CarController car;
+    SpeedMonitor speedMonitor;
+    CriticalEventManager events;
+    int loggedCrashes, loggedResets;
     float stateTime;
-    int crashesAtStart, resetsAtStart;
+    int crashesAtStart, resetsAtStart, barrierAtStart, loggedBarrier;
+    bool hornDown;
+    float hornStart;
+    public int HornCount { get; private set; }
     GameObject canvasGo, overlay, resultsPanel;
     TextMeshProUGUI bigText, smallText;
 
@@ -99,6 +113,10 @@ public class ScenarioManager : MonoBehaviour
     {
         if (Active == this) Active = null;
         if (canvasGo != null) Destroy(canvasGo);
+        // Vožnja prekinuta (izlaz u izbornik, Ponovi, zatvaranje igre) - zatvori dnevnik.
+        if (SessionLog.IsOpen && Current == State.Driving)
+            SessionLog.End(($"prekinuto; vrijeme_s={ElapsedSeconds:0.0}; put_m={DistanceMeters:0}; " +
+                            $"prekoracenja={SpeedViolations}").Replace(',', '.'));
     }
 
     void Start()
@@ -112,6 +130,24 @@ public class ScenarioManager : MonoBehaviour
             return;
         }
 
+        if (useSelectedScenario)
+        {
+            Definition = ScenarioCatalog.Current;
+            scenarioName = Definition.name;
+            description = Definition.description;
+            goal = ScenarioGoal.Duration;
+            durationMinutes = Definition.durationMinutes;
+        }
+
+        GameSettings.ApplyTimeOfDay();   // dan / noć / izmjena (Postavke)
+        var highwayGen = FindAnyObjectByType<HighwayGenerator>();
+        if (highwayGen != null) GameSettings.ApplyVisibility(highwayGen.halfLength);
+        speedMonitor = gameObject.AddComponent<SpeedMonitor>();
+        speedMonitor.Init(car, this);
+        events = gameObject.AddComponent<CriticalEventManager>();
+        events.Init(this, car, Definition);
+        if (Definition != null && Definition.guidedTraining)
+            gameObject.AddComponent<TrainingGuide>().Init(this, car);
         BuildOverlay();
         car.SetControlsLocked(true);
         Enter(showIntro ? State.Intro : State.Countdown);
@@ -139,6 +175,32 @@ public class ScenarioManager : MonoBehaviour
                 if (overlay.activeSelf && stateTime > 1.2f) overlay.SetActive(false);
 
                 float speedKmh = car.SpeedKmh;
+                if (Crashes != loggedCrashes)
+                {
+                    loggedCrashes = Crashes;
+                    SessionLog.Event("sudar", speedKmh, CurrentLimit, DistanceMeters,
+                        $"ukupno={Crashes}; s={car.LastCrashWith}; brzina_udarca_kmh={car.LastCrashImpactKmh:0.0}".Replace(',', '.'));
+                }
+                // Truba: početak i trajanje.
+                bool horn = DriverInput.Horn;
+                if (horn && !hornDown) { hornDown = true; hornStart = Time.time; SessionLog.Event("truba", speedKmh, CurrentLimit, DistanceMeters, ""); HornCount++; }
+                else if (!horn && hornDown)
+                {
+                    hornDown = false;
+                    SessionLog.Event("truba_kraj", speedKmh, CurrentLimit, DistanceMeters,
+                        $"trajanje_s={(Time.time - hornStart):0.00}".Replace(',', '.'));
+                }
+                if (BarrierHits != loggedBarrier)
+                {
+                    loggedBarrier = BarrierHits;
+                    SessionLog.Event("udarac_ograda", speedKmh, CurrentLimit, DistanceMeters,
+                        $"ukupno={BarrierHits}; brzina_udarca_kmh={car.LastBarrierImpactKmh:0.0}".Replace(',', '.'));
+                }
+                if (Resets != loggedResets)
+                {
+                    loggedResets = Resets;
+                    SessionLog.Event("vracanje", speedKmh, CurrentLimit, DistanceMeters, $"ukupno={Resets}");
+                }
                 ElapsedSeconds += Time.deltaTime;
                 DistanceMeters += speedKmh / 3.6f * Time.deltaTime;
                 MaxSpeedKmh = Mathf.Max(MaxSpeedKmh, speedKmh);
@@ -146,9 +208,8 @@ public class ScenarioManager : MonoBehaviour
                 break;
 
             case State.Finished:
-                var kb = Keyboard.current;
-                if (resultsPanel != null && kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame))
-                    Restart();
+                // Enter i A na kontroleru idu kroz UI (Submit) na odabrani gumb.
+                if (resultsPanel != null) GamepadUI.KeepSelection(resultsPanel.transform);
                 break;
         }
     }
@@ -175,14 +236,33 @@ public class ScenarioManager : MonoBehaviour
             case State.Driving:
                 crashesAtStart = car.CrashCount;
                 resetsAtStart = car.ResetCount;
+                barrierAtStart = car.BarrierHits;
+                loggedBarrier = 0;
                 car.SetControlsLocked(false);
                 bigText.text = "KRENI!";
                 smallText.text = "";
                 overlay.SetActive(countdownSeconds > 0 || showIntro);
                 Debug.Log($"[Scenarij] početak: {scenarioName} ({GoalText()}) u {System.DateTime.Now:HH:mm:ss}");
+                loggedCrashes = 0;
+                loggedResets = 0;
+                SessionLog.Begin(scenarioName, StartDetails());
                 ScenarioStarted?.Invoke();
                 break;
         }
+    }
+
+    // Sve što određuje uvjete vožnje - za red 'pocetak' u dnevniku (ponovljivost).
+    string StartDetails()
+    {
+        var hw = FindAnyObjectByType<HighwayGenerator>();
+        var tm = TrafficManager.Instance;
+        string s = $"id={(Definition != null ? Definition.id : "rucno")}; cilj={GoalText()}; " +
+                   $"doba_dana={GameSettings.DayLabel(GameSettings.Day)}; vrijeme={GameSettings.WeatherLabel(GameSettings.Weather)}; " +
+                   $"seed_ceste={(hw != null ? hw.RoadSeed : 0)}; zavoji={(hw != null ? hw.turnChance : 0f):0.###}; " +
+                   $"promet={(tm != null ? tm.level.ToString() : "nema")}; seed_prometa={(tm != null ? tm.seed : 0)}; " +
+                   $"tolerancija_kmh={(speedMonitor != null ? speedMonitor.toleranceKmh : 0f)}; " +
+                   $"dogadaji={(events != null ? events.ScheduleText() : "")}; verzija={Application.version}";
+        return s.Replace(',', '.');
     }
 
     // Završi scenarij ručno (npr. iz drugog skripta) ili kad se dosegne cilj.
@@ -192,14 +272,29 @@ public class ScenarioManager : MonoBehaviour
         Current = State.Finished;
         stateTime = 0f;
         car.SetControlsLocked(true);
+        if (speedMonitor != null) speedMonitor.Flush();
 
         Debug.Log($"[Scenarij] kraj: {scenarioName} | vrijeme {FormatTime(ElapsedSeconds)} | " +
                   $"put {DistanceMeters / 1000f:F2} km | prosjek {AverageSpeedKmh:F0} km/h | " +
-                  $"najveća {MaxSpeedKmh:F0} km/h | sudari {Crashes} | vraćanja {Resets} | ocjena {Score}");
+                  $"najveća {MaxSpeedKmh:F0} km/h | sudari {Crashes} | vraćanja {Resets} | " +
+                  $"prekoračenja brzine {SpeedViolations} ({SecondsOverLimit:F0} s) | ocjena {Score}");
+        SessionLog.End(
+            ($"vrijeme_s={ElapsedSeconds:0.0}; put_m={DistanceMeters:0}; prosjek_kmh={AverageSpeedKmh:0.0}; " +
+             $"najveca_kmh={MaxSpeedKmh:0.0}; sudari={Crashes}; udarci_ograda={BarrierHits}; vracanja={Resets}; " +
+             $"prekoracenja={SpeedViolations}; s_iznad_ogranicenja={SecondsOverLimit:0.0}; " +
+             $"kd_pojavljeni={EventsTriggered}; kd_preskoceni={(events != null ? events.Skipped : 0)}; " +
+             $"kd_s_reakcijom={(events != null ? events.Reacted : 0)}; kd_prosjecni_rt_ms={(events != null ? events.AverageReactionMs : 0f):0}; " +
+             $"kd_sudari={(events != null ? events.EventCrashes : 0)}; ocjena={Score}").Replace(',', '.'),
+            car.SpeedKmh, CurrentLimit, DistanceMeters);
         ScenarioFinished?.Invoke();
 
         if (showResults) ShowResults();
     }
+
+    int EventsTriggered => events != null ? events.Triggered : 0;
+
+    // Trenutno ograničenje brzine na mjestu auta (0 = nepoznato).
+    public int CurrentLimit => speedMonitor != null ? speedMonitor.CurrentLimit : 0;
 
     // Tekst za ekran u autu: preostalo vrijeme ili udaljenost.
     public string ProgressText
@@ -281,28 +376,46 @@ public class ScenarioManager : MonoBehaviour
         panel.transform.SetParent(resultsPanel.transform, false);
         var bg = panel.AddComponent<Image>();
         bg.color = new Color(0.08f, 0.09f, 0.11f, 0.94f);
-        bg.rectTransform.sizeDelta = new Vector2(820f, 700f);
+        bg.rectTransform.sizeDelta = new Vector2(820f, 840f);
 
-        Label(panel.transform, "Title", new Vector2(0f, 280f), new Vector2(760f, 80f), 56f, FontStyles.Bold).text = "Vožnja završena";
-        Label(panel.transform, "Scenario", new Vector2(0f, 215f), new Vector2(760f, 50f), 30f, FontStyles.Normal).text = scenarioName;
+        Label(panel.transform, "Title", new Vector2(0f, 330f), new Vector2(760f, 80f), 56f, FontStyles.Bold).text = "Vožnja završena";
+        Label(panel.transform, "Scenario", new Vector2(0f, 265f), new Vector2(760f, 50f), 30f, FontStyles.Normal).text = scenarioName;
 
-        string names = "Vrijeme\nPrijeđeno\nProsječna brzina\nNajveća brzina\nSudari\nVraćanja na cestu";
-        string values =
-            $"{FormatTime(ElapsedSeconds)}\n{DistanceMeters / 1000f:F1} km\n{AverageSpeedKmh:F0} km/h\n" +
-            $"{MaxSpeedKmh:F0} km/h\n{Crashes}\n{Resets}";
-        var left = Label(panel.transform, "StatNames", new Vector2(-120f, 30f), new Vector2(400f, 300f), 34f, FontStyles.Normal);
+        GetStats(out string names, out string values);
+        var left = Label(panel.transform, "StatNames", new Vector2(-120f, 40f), new Vector2(400f, 420f), 30f, FontStyles.Normal);
         left.alignment = TextAlignmentOptions.Left;
         left.text = names;
-        var right = Label(panel.transform, "StatValues", new Vector2(180f, 30f), new Vector2(240f, 300f), 34f, FontStyles.Bold);
+        var right = Label(panel.transform, "StatValues", new Vector2(180f, 40f), new Vector2(240f, 420f), 30f, FontStyles.Bold);
         right.alignment = TextAlignmentOptions.Right;
         right.text = values;
 
-        var score = Label(panel.transform, "Score", new Vector2(0f, -170f), new Vector2(760f, 70f), 46f, FontStyles.Bold);
+        var score = Label(panel.transform, "Score", new Vector2(0f, -210f), new Vector2(760f, 70f), 46f, FontStyles.Bold);
         score.text = $"Ocjena: {Score} / 100 - {Grade(Score)}";
 
-        MakeButton(panel.transform, "Ponovi (Enter)", new Vector2(-190f, -280f), Restart);
-        MakeButton(panel.transform, "Glavni izbornik", new Vector2(190f, -280f), GoToMenu);
+        var retry = MakeButton(panel.transform, "Ponovi (Enter / A)", new Vector2(-190f, -320f), Restart);
+        MakeButton(panel.transform, "Glavni izbornik", new Vector2(190f, -320f), GoToMenu);
+
+        // Ponovi je odmah odabran: Enter / A ga aktivira, strelice / d-pad mijenjaju gumb.
+        if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(retry);
     }
+
+    // Statistika vožnje (dva stupca: nazivi i vrijednosti) - za zaslon na kraju i za pauzu.
+    public void GetStats(out string names, out string values)
+    {
+        names = "Vrijeme\nPrijeđeno\nProsječna brzina\nNajveća brzina\nSudari\nUdarci u ogradu\nVraćanja na cestu\n" +
+                "Prekoračenja brzine\nVrijeme iznad ograničenja";
+        values =
+            $"{FormatTime(ElapsedSeconds)}\n{DistanceMeters / 1000f:F1} km\n{AverageSpeedKmh:F0} km/h\n" +
+            $"{MaxSpeedKmh:F0} km/h\n{Crashes}\n{BarrierHits}\n{Resets}\n{SpeedViolations}\n{FormatTime(SecondsOverLimit)}";
+        if (EventsTriggered > 0)
+        {
+            names += "\nKritične situacije\nProsječno vrijeme reakcije";
+            values += $"\n{EventsTriggered}\n" +
+                      (events.Reacted > 0 ? $"{events.AverageReactionMs / 1000f:F2} s" : "-");
+        }
+    }
+
+    public string StatsTitle => $"{scenarioName}  ·  {ProgressText}  ·  ocjena {Score} / 100";
 
     static void EnsureEventSystem()
     {
@@ -329,7 +442,7 @@ public class ScenarioManager : MonoBehaviour
         t.fontStyle = style;
         t.color = Color.white;
         t.alignment = TextAlignmentOptions.Center;
-        t.enableWordWrapping = true;
+        t.textWrappingMode = TextWrappingModes.Normal;
         t.outlineWidth = 0.15f;
         t.outlineColor = new Color32(0, 0, 0, 200);
         t.rectTransform.anchoredPosition = pos;
@@ -337,7 +450,7 @@ public class ScenarioManager : MonoBehaviour
         return t;
     }
 
-    static void MakeButton(Transform parent, string text, Vector2 pos, UnityEngine.Events.UnityAction onClick)
+    static GameObject MakeButton(Transform parent, string text, Vector2 pos, UnityEngine.Events.UnityAction onClick)
     {
         var go = new GameObject("Button_" + text);
         go.transform.SetParent(parent, false);
@@ -352,5 +465,7 @@ public class ScenarioManager : MonoBehaviour
         var label = Label(go.transform, "Label", Vector2.zero, new Vector2(340f, 80f), 32f, FontStyles.Bold);
         label.text = text;
         label.outlineWidth = 0f;
+        MenuStyle.Apply(btn, new Vector2(360f, 80f));   // isti izgled kao gumbi izbornika
+        return go;
     }
 }

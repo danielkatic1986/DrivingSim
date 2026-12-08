@@ -20,6 +20,7 @@ public class CarAudio : MonoBehaviour
     [Range(0f, 1f)] public float windVolume = 0.15f;
     [Range(0f, 1f)] public float squealVolume = 0.2f;
     [Range(0f, 1f)] public float impactVolume = 0.8f;
+    [Range(0f, 1f)] public float hornVolume = 0.45f;
 
     const int SampleRate = 44100;
     const float LowLayerRpm = 1000f;    // okretaji na kojima je niski sloj snimljen (pitch 1)
@@ -28,7 +29,7 @@ public class CarAudio : MonoBehaviour
     CarController car;
     Rigidbody rb;
     InstrumentCluster cluster;
-    AudioSource engineLow, engineHigh, road, wind, squeal, impact;
+    AudioSource engineLow, engineHigh, road, wind, squeal, impact, horn;
     AudioClip impactClip;
     readonly List<AudioClip> clips = new List<AudioClip>();
     float load, squealLevel;
@@ -62,6 +63,7 @@ public class CarAudio : MonoBehaviour
         wind = Loop("Wind", NoiseClip("Wind", 2.25f, 0.08f, false, 37));
         squeal = Loop("Squeal", SquealClip());
 
+        horn = Loop("Horn", HornClip());
         impactClip = ImpactClip();
         impact = gameObject.AddComponent<AudioSource>();
         impact.playOnAwake = false;
@@ -106,6 +108,11 @@ public class CarAudio : MonoBehaviour
         float target = grounded ? Mathf.Clamp01(slip * 2.5f) * Mathf.Clamp01(speed / 5f) : 0f;
         squealLevel = Mathf.MoveTowards(squealLevel, target, dt * 6f);
         squeal.volume = masterVolume * squealVolume * squealLevel;
+
+        // --- Truba --- (brzi početak, kratko gašenje)
+        bool hornOn = !car.ControlsLocked && DriverInput.Horn;
+        horn.volume = Mathf.MoveTowards(horn.volume, hornOn ? masterVolume * hornVolume : 0f,
+                                        dt * (hornOn ? 40f : 15f));
         squeal.pitch = 0.95f + 0.1f * squealLevel;
     }
 
@@ -240,6 +247,26 @@ public class CarAudio : MonoBehaviour
             else data[i] = y[i];
         }
         return MakeClip("Squeal", Normalize(data));
+    }
+
+    // Truba: dva tona u velikoj terci (420 i 525 Hz, kao dvotonska auto-truba), pilasti
+    // valovi kroz meko rezanje (zvuk membrane) i blagi niskopropusni filtar.
+    // 1 s petlja = cijeli broj perioda oba tona - nema klika na spoju.
+    AudioClip HornClip()
+    {
+        int n = SampleRate;
+        var data = new float[n];
+        float lp = 0f;
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)SampleRate;
+            float s1 = 2f * Mathf.Repeat(t * 420f, 1f) - 1f;
+            float s2 = 2f * Mathf.Repeat(t * 525f, 1f) - 1f;
+            float v = (float)System.Math.Tanh(2.2f * (s1 + 0.85f * s2));
+            lp += (v - lp) * 0.35f;
+            data[i] = lp;
+        }
+        return MakeClip("Horn", Normalize(data));
     }
 
     // Udarac: kratki šum + duboki ton koji pada.
