@@ -23,7 +23,9 @@ Stanje: **faza 3 (istraživački scenariji) završena** – grana `faza3`.
 2. Scene su `Assets/Scenes/MainMenu.unity` (indeks 0) i `Assets/Scenes/SampleScene.unity` (vožnja).
    Play u Editoru uvijek kreće od glavnog izbornika (`Assets/Editor/PlayFromMainMenu.cs`,
    prekidač u izborniku *DrivingSim*).
-3. Glavni izbornik: **Vozi → odabir scenarija → Uvjeti vožnje (doba dana, vrijeme) → Kreni**.
+3. Glavni izbornik: **Vozi → odabir scenarija → Uvjeti vožnje (oznaka ispitanika, doba dana, vrijeme) → Kreni**.
+   Oznaka ispitanika (npr. `P07`) može se zadati i argumentom `-ispitanik P07`; ne pamti se između pokretanja.
+4. FPS je ograničen na 60 (VSync isključen). Argument `-fps 0` uklanja ograničenje, `-fps N` ga mijenja.
 
 ## Kontrole
 
@@ -127,7 +129,8 @@ MainMenu (scena)                     SampleScene (scena)
 
 Svaka vožnja zapisuje se u jednu CSV datoteku:
 
-- u Editoru: `<projekt>/SessionLogs/voznja_GGGGMMDD_HHMMSS.csv`
+- u Editoru: `<projekt>/SessionLogs/voznja_GGGGMMDD_HHMMSS.csv` (s oznakom ispitanika: `voznja_P07_GGGGMMDD_HHMMSS.csv`;
+  ime datoteke bez nastavka je oznaka sesije)
 - u buildu: `<persistentDataPath>/SessionLogs/` (na Linuxu `~/.config/unity3d/<tvrtka>/DrivingSim/SessionLogs/`)
 
 Stupci: `t_ms, sat, dogadaj, brzina_kmh, ogranicenje_kmh, put_m, detalji`
@@ -138,7 +141,7 @@ Stupci: `t_ms, sat, dogadaj, brzina_kmh, ogranicenje_kmh, put_m, detalji`
 
 | Skupina | Događaji |
 |---|---|
-| Vožnja | `pocetak` (scenarij, seedovi, promet, doba dana, vrijeme, raspored događaja, verzija), `kraj` (sažetak), `ogranicenje`, `prekoracenje_pocetak` / `_kraj`, `sudar`, `udarac_ograda`, `vracanje`, `svjetla`, `duga`, `snimka_zaslona` |
+| Vožnja | `pocetak` (scenarij, oznaka sesije i ispitanika, seedovi, promet, doba dana, vrijeme, raspored događaja, verzija), `kraj` (sažetak), `ogranicenje`, `prekoracenje_pocetak` / `_kraj`, `sudar`, `udarac_ograda`, `vracanje`, `svjetla`, `duga`, `snimka_zaslona`, `pauza`, `nastavak` (trajanje pauze) |
 | Truba | `truba`, `truba_kraj`, `truba_vozilu`, `truba_vozila` |
 | Kritični događaji | `kd_pocetak`, `kd_reakcija`, `kd_kraj`, `kd_preskocen`; za tunel i `semafor_crveno`, `prolaz_na_crveno`, `zaustavljen`, `semafor_zeleno` |
 | Trening | `trening_korak`, `trening_vodjeni_kraj` |
@@ -160,9 +163,9 @@ Ocjena na kraju vožnje: 100 − 15 · sudari − 10 · vraćanja na cestu − 5
 
 - Raspored ostalih vozila u prometu ovisi i o načinu vožnje igrača (trenutak pojave), pa nije
   potpuno jednak u svakoj vožnji. Kritični događaji jesu – vezani su uz prijeđeni put.
-- Dnevnik nema oznaku ispitanika (samo ime datoteke), pauza se ne bilježi, a `t_ms` teče i
-  tijekom pauze.
-- Nema kontinuirane telemetrije (npr. 20 Hz), mjerenja FPS-a ni vremena generiranja ceste.
+- `t_ms` teče i tijekom pauze (kao sat računala); pauze se bilježe kao `pauza` / `nastavak`.
+- Nema kontinuirane telemetrije (npr. 20 Hz). FPS i vrijeme generiranja ceste mjeri
+  `Scripts/Testing/PerfMeter.cs` u `SessionLogs/mjerenja.csv` (F8 u izborniku = test 30 cesta).
 - Nema provjere preklapanja kuća u unutarnjem dijelu zavoja.
 - Distrakcija i kiša (poželjno) nisu napravljene.
 - Build koji radi bez Unityja još nije pripremljen.
