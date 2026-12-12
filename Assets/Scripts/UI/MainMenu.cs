@@ -37,7 +37,8 @@ public class MainMenu : MonoBehaviour
         if (ControllerSetup.IsRunning) return;
         if (scenarios != null && scenarios.IsOpen)
         {
-            if (DriverInput.PausePressed || DriverInput.BackPressed) scenarios.Back();
+            // Backspace dok se upisuje oznaka ispitanika briše slovo, ne vraća natrag.
+            if (DriverInput.PausePressed || (DriverInput.BackPressed && !scenarios.IsTyping)) scenarios.Back();
             return;                                           // panel sam vodi odabir
         }
         if (settings != null && settings.IsOpen)

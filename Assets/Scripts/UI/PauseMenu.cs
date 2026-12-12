@@ -68,6 +68,7 @@ public class PauseMenu : MonoBehaviour
         if (!paused && stats != null && stats.IsOpen) stats.Close();
         if (panel != null) panel.SetActive(paused);
         Time.timeScale = paused ? 0f : 1f;
+        if (ScenarioManager.Active != null) ScenarioManager.Active.OnPauseChanged(paused);   // dnevnik
 
         if (paused)
         {

@@ -83,6 +83,9 @@ public class ScenarioManager : MonoBehaviour
     bool hornDown;
     float hornStart;
     public int HornCount { get; private set; }
+    public int PauseCount { get; private set; }
+    public float PausedSeconds { get; private set; }   // ukupno trajanje pauza (stvarno vrijeme)
+    float pauseStart = -1f;
     GameObject canvasGo, overlay, resultsPanel;
     TextMeshProUGUI bigText, smallText;
 
@@ -116,7 +119,8 @@ public class ScenarioManager : MonoBehaviour
         // Vožnja prekinuta (izlaz u izbornik, Ponovi, zatvaranje igre) - zatvori dnevnik.
         if (SessionLog.IsOpen && Current == State.Driving)
             SessionLog.End(($"prekinuto; vrijeme_s={ElapsedSeconds:0.0}; put_m={DistanceMeters:0}; " +
-                            $"prekoracenja={SpeedViolations}").Replace(',', '.'));
+                            $"prekoracenja={SpeedViolations}; pauze={PauseCount}; " +
+                            $"pauze_s={PausedSeconds + (pauseStart >= 0f ? Time.realtimeSinceStartup - pauseStart : 0f):0.0}").Replace(',', '.'));
     }
 
     void Start()
@@ -284,7 +288,8 @@ public class ScenarioManager : MonoBehaviour
              $"prekoracenja={SpeedViolations}; s_iznad_ogranicenja={SecondsOverLimit:0.0}; " +
              $"kd_pojavljeni={EventsTriggered}; kd_preskoceni={(events != null ? events.Skipped : 0)}; " +
              $"kd_s_reakcijom={(events != null ? events.Reacted : 0)}; kd_prosjecni_rt_ms={(events != null ? events.AverageReactionMs : 0f):0}; " +
-             $"kd_sudari={(events != null ? events.EventCrashes : 0)}; ocjena={Score}").Replace(',', '.'),
+             $"kd_sudari={(events != null ? events.EventCrashes : 0)}; pauze={PauseCount}; pauze_s={PausedSeconds:0.0}; " +
+             $"ocjena={Score}").Replace(',', '.'),
             car.SpeedKmh, CurrentLimit, DistanceMeters);
         ScenarioFinished?.Invoke();
 
@@ -292,6 +297,26 @@ public class ScenarioManager : MonoBehaviour
     }
 
     int EventsTriggered => events != null ? events.Triggered : 0;
+
+    // Pauza (PauseMenu): upisuje se u dnevnik, jer t_ms teče i dok je igra pauzirana.
+    public void OnPauseChanged(bool paused)
+    {
+        if (Current != State.Driving || car == null) return;
+        if (paused && pauseStart < 0f)
+        {
+            pauseStart = Time.realtimeSinceStartup;
+            PauseCount++;
+            SessionLog.Event("pauza", car.SpeedKmh, CurrentLimit, DistanceMeters, $"ukupno={PauseCount}");
+        }
+        else if (!paused && pauseStart >= 0f)
+        {
+            float d = Time.realtimeSinceStartup - pauseStart;
+            pauseStart = -1f;
+            PausedSeconds += d;
+            SessionLog.Event("nastavak", car.SpeedKmh, CurrentLimit, DistanceMeters,
+                $"trajanje_s={d:0.0}".Replace(',', '.'));
+        }
+    }
 
     // Trenutno ograničenje brzine na mjestu auta (0 = nepoznato).
     public int CurrentLimit => speedMonitor != null ? speedMonitor.CurrentLimit : 0;

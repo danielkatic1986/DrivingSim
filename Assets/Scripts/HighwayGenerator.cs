@@ -205,6 +205,10 @@ public class HighwayGenerator : MonoBehaviour
     int viewerIdx;
     int chunkSize;
     Dictionary<int, GameObject> chunks = new Dictionary<int, GameObject>();
+    // Meshevi koje je chunk izgradio (cesta, ograde, kuće...). Destroy(GameObject) ih ne briše -
+    // bez ovoga ostaju u memoriji do sljedećeg učitavanja scene i memorija raste tijekom vožnje.
+    Dictionary<int, List<Mesh>> chunkMeshes = new Dictionary<int, List<Mesh>>();
+    List<Mesh> buildingMeshes;
     RoadSigns signs;
 
     public Vector3 SpawnPoint { get; private set; }
@@ -672,6 +676,7 @@ public class HighwayGenerator : MonoBehaviour
         {
             Destroy(chunks[key]);
             chunks.Remove(key);
+            DestroyMeshes(key);
         }
 
         for (int c = centerChunk - halfChunks - 1; c <= centerChunk + halfChunks + 1; c++)
@@ -710,6 +715,9 @@ public class HighwayGenerator : MonoBehaviour
 
         var go = new GameObject("HighwayChunk_" + chunkIndex);
         go.transform.SetParent(transform, false);
+        DestroyMeshes(chunkIndex);
+        buildingMeshes = new List<Mesh>();
+        chunkMeshes[chunkIndex] = buildingMeshes;
 
         for (int i = i0; i < i1; i++)
         {
@@ -734,13 +742,28 @@ public class HighwayGenerator : MonoBehaviour
         AttachMesh(go, "HouseDoors", houseDoors, houseDoorMaterial, false);
         AttachMesh(go, "HouseWindows", houseWindows, houseWindowMaterial, false);
 
+        buildingMeshes = null;
         return go;
+    }
+
+    void DestroyMeshes(int chunkIndex)
+    {
+        if (!chunkMeshes.TryGetValue(chunkIndex, out var meshes)) return;
+        foreach (var m in meshes)
+            if (m != null) Destroy(m);
+        chunkMeshes.Remove(chunkIndex);
+    }
+
+    void OnDestroy()
+    {
+        foreach (var key in new List<int>(chunkMeshes.Keys)) DestroyMeshes(key);
     }
 
     void AttachMesh(GameObject container, string name, HighwayMeshBuilder builder, Material material, bool withCollider)
     {
         Mesh mesh = builder.Build(name);
         if (mesh == null) return;
+        buildingMeshes?.Add(mesh);
 
         var go = new GameObject(name);
         go.transform.SetParent(container.transform, false);

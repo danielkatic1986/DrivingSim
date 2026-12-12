@@ -6,7 +6,7 @@ using UnityEngine.UI;
 
 // Panel "Odabir scenarija" u glavnom izborniku (gumb Vozi), u dva koraka:
 //   1) scenarij (trening / zahtjevni / monotoni)
-//   2) uvjeti vožnje: doba dana (dan / noć / izmjena) i vrijeme (vedro / magla), pa Kreni.
+//   2) uvjeti vožnje: oznaka ispitanika, doba dana (dan / noć / izmjena) i vrijeme (vedro / magla), pa Kreni.
 // Gradi se u kodu od postojećeg gumba izbornika, kao SettingsPanel. Sve se pamti
 // (ScenarioCatalog.SelectedIndex, GameSettings) i vrijedi i za "Ponovi" na kraju vožnje.
 public class ScenarioPanel : MonoBehaviour
@@ -16,6 +16,11 @@ public class ScenarioPanel : MonoBehaviour
     Button[] scenarioButtons;
     Button backButton, dayButton, weatherButton, startButton, conditionsBack;
     TextMeshProUGUI info, heading;
+    TMP_InputField participant;
+    float infoY;
+
+    // Upisuje li se oznaka ispitanika (tada Backspace briše slovo, a ne vraća natrag).
+    public bool IsTyping => participant != null && participant.isFocused;
     bool conditionsStep;
     int shownIndex = -1;
 
@@ -59,13 +64,16 @@ public class ScenarioPanel : MonoBehaviour
         float y = 150f - all.Length * SettingsPanel.ButtonSpacing - 24f;
         backButton = MakeButton(template, "Natrag", new Vector2(0f, y), Close);
 
-        // Korak 2: uvjeti vožnje.
-        dayButton = MakeButton(template, DayText(), new Vector2(0f, 150f), OnDay);
-        weatherButton = MakeButton(template, WeatherText(), new Vector2(0f, 150f - SettingsPanel.ButtonSpacing), OnWeather);
-        startButton = MakeButton(template, "Kreni", new Vector2(0f, 150f - 2f * SettingsPanel.ButtonSpacing - 24f), () => onStart?.Invoke());
-        conditionsBack = MakeButton(template, "Natrag", new Vector2(0f, 150f - 3f * SettingsPanel.ButtonSpacing - 24f), ShowScenarios);
+        // Korak 2: uvjeti vožnje (prvi red: oznaka ispitanika).
+        float sp = SettingsPanel.ButtonSpacing;
+        participant = MakeInput(new Vector2(0f, 150f), font);
+        dayButton = MakeButton(template, DayText(), new Vector2(0f, 150f - sp), OnDay);
+        weatherButton = MakeButton(template, WeatherText(), new Vector2(0f, 150f - 2f * sp), OnWeather);
+        startButton = MakeButton(template, "Kreni", new Vector2(0f, 150f - 3f * sp - 24f), () => onStart?.Invoke());
+        conditionsBack = MakeButton(template, "Natrag", new Vector2(0f, 150f - 4f * sp - 24f), ShowScenarios);
 
         info = MakeText("Info", new Vector2(0f, y - 150f), new Vector2(1300f, 170f), 28f, font);
+        infoY = y - 150f;
         info.fontStyle = FontStyles.Normal;
         info.color = new Color(0.85f, 0.85f, 0.85f, 1f);
 
@@ -90,6 +98,9 @@ public class ScenarioPanel : MonoBehaviour
         weatherButton.gameObject.SetActive(conditions);
         startButton.gameObject.SetActive(conditions);
         conditionsBack.gameObject.SetActive(conditions);
+        participant.gameObject.SetActive(conditions);
+        // U uvjetima ima jedan red više, pa opis ide niže (ispod gumba Natrag).
+        info.rectTransform.anchoredPosition = new Vector2(0f, conditions ? infoY - 60f : infoY);
         shownIndex = -1;
     }
 
@@ -99,6 +110,7 @@ public class ScenarioPanel : MonoBehaviour
         heading.text = "UVJETI VOŽNJE";
         SetLabel(dayButton, DayText());
         SetLabel(weatherButton, WeatherText());
+        participant.SetTextWithoutNotify(GameSettings.ParticipantId);
         var es = EventSystem.current;
         if (es != null) es.SetSelectedGameObject(startButton.gameObject);
         UpdateInfo();
@@ -207,6 +219,58 @@ public class ScenarioPanel : MonoBehaviour
         }
         MenuStyle.Apply(b, new Vector2(560f, 72f));
         return b;
+    }
+
+    // Polje za oznaku ispitanika (slova, brojke, - i _; najviše 20 znakova). Prazno = bez oznake.
+    TMP_InputField MakeInput(Vector2 pos, TMP_FontAsset font)
+    {
+        var go = new GameObject("ParticipantInput", typeof(RectTransform));
+        go.transform.SetParent(transform, false);
+        var rt = (RectTransform)go.transform;
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = new Vector2(560f, 72f);
+        var bg = go.AddComponent<Image>();
+        bg.color = new Color(0.1f, 0.11f, 0.13f, 0.95f);
+
+        var area = new GameObject("TextArea", typeof(RectTransform));
+        area.transform.SetParent(go.transform, false);
+        var art = (RectTransform)area.transform;
+        art.anchorMin = Vector2.zero;
+        art.anchorMax = Vector2.one;
+        art.offsetMin = new Vector2(20f, 6f);
+        art.offsetMax = new Vector2(-20f, -6f);
+        area.AddComponent<RectMask2D>();
+
+        TextMeshProUGUI Child(string n, string text, Color c)
+        {
+            var t = new GameObject(n, typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
+            t.transform.SetParent(area.transform, false);
+            var r = t.rectTransform;
+            r.anchorMin = Vector2.zero;
+            r.anchorMax = Vector2.one;
+            r.offsetMin = Vector2.zero;
+            r.offsetMax = Vector2.zero;
+            if (font != null) t.font = font;
+            t.fontSize = 30f;
+            t.color = c;
+            t.alignment = TextAlignmentOptions.Center;
+            t.text = text;
+            return t;
+        }
+
+        var placeholder = Child("Placeholder", "Oznaka ispitanika (npr. P07)", new Color(0.6f, 0.6f, 0.6f, 1f));
+        placeholder.fontStyle = FontStyles.Italic;
+        var text = Child("Text", "", Color.white);
+
+        var input = go.AddComponent<TMP_InputField>();
+        input.targetGraphic = bg;
+        input.textViewport = art;
+        input.textComponent = text;
+        input.placeholder = placeholder;
+        input.characterLimit = 20;
+        input.onValidateInput = (s, i, c) => char.IsLetterOrDigit(c) || c == '-' || c == '_' ? c : '\0';
+        input.onValueChanged.AddListener(v => GameSettings.ParticipantId = v);
+        return input;
     }
 
     TextMeshProUGUI MakeText(string objName, Vector2 pos, Vector2 size, float fontSize, TMP_FontAsset font)
