@@ -9,7 +9,8 @@ using UnityEngine;
 // kritični događaji i reakcije vozača, svjetla, truba, trening, kraj sa sažetkom).
 //
 // Datoteka: u Editoru <projekt>/SessionLogs/, u buildu <persistentDataPath>/SessionLogs/
-// Ime: voznja_GGGGMMDD_HHMMSS.csv. Stupci (zarez, decimalna točka - za Excel/Python/R):
+// Ime: voznja_GGGGMMDD_HHMMSS.csv ili voznja_<ispitanik>_GGGGMMDD_HHMMSS.csv (ime bez .csv = oznaka sesije).
+// Pauza: redovi pauza / nastavak (t_ms teče i za vrijeme pauze, kao sat računala). Stupci (zarez, decimalna točka - za Excel/Python/R):
 //   t_ms        - milisekunde od početka vožnje (Stopwatch - teče i dok je igra pauzirana)
 //   sat         - sat računala s milisekundama (za usklađivanje s drugim uređajima)
 //   dogadaj     - naziv događaja:
@@ -28,6 +29,7 @@ public static class SessionLog
     static System.Diagnostics.Stopwatch clock;
 
     public static string FilePath { get; private set; }
+    public static string SessionId { get; private set; }
     public static bool IsOpen => writer != null;
     public static long ElapsedMs => clock != null ? clock.ElapsedMilliseconds : 0;
 
@@ -49,12 +51,15 @@ public static class SessionLog
         try
         {
             System.IO.Directory.CreateDirectory(Directory);
-            FilePath = Path.Combine(Directory, $"voznja_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
+            string who = GameSettings.ParticipantId;
+            SessionId = $"voznja_{(who != "" ? who + "_" : "")}{DateTime.Now:yyyyMMdd_HHmmss}";
+            FilePath = Path.Combine(Directory, SessionId + ".csv");
             writer = new StreamWriter(FilePath, false, new UTF8Encoding(true)) { AutoFlush = true };
             writer.WriteLine("t_ms,sat,dogadaj,brzina_kmh,ogranicenje_kmh,put_m,detalji");
             clock = System.Diagnostics.Stopwatch.StartNew();
             Debug.Log($"[Dnevnik] {FilePath}");
-            Event("pocetak", 0f, 0, 0f, $"scenarij={scenarioName}; {details}");
+            Event("pocetak", 0f, 0, 0f, $"scenarij={scenarioName}; sesija={SessionId}; " +
+                  $"ispitanik={(GameSettings.ParticipantId != "" ? GameSettings.ParticipantId : "-")}; {details}");
         }
         catch (Exception e)
         {

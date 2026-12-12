@@ -314,7 +314,7 @@ public class PerfMeter : MonoBehaviour
                     w.WriteLine("Datum;Što se testira;Broj pokušaja;Scenarij / postavke;Vrijeme generiranja - početno (ms);" +
                                 "Trajanje vožnje (min);Prosječni FPS;Rezultat provjere;Problemi;Verzija;Računalo;" +
                                 "FPS najsporijih 1 %;Komada ceste;Prosjek po komadu (ms);Najsporiji komad (ms);" +
-                                "Memorija početak -> kraj (MB);Otisak ceste;Rezolucija;Kvaliteta;VSync;Grafička kartica;Procesor");
+                                "Memorija početak -> kraj (MB);Otisak ceste;Rezolucija;Kvaliteta;VSync i ograničenje FPS-a;Grafička kartica;Procesor");
                 // v: što, pokušaja, postavke, ms, min, fps, rezultat, problemi | fps1, komada, prosjek, max, mem, otisak
                 var cols = new List<object> { DateTime.Now.ToString("d.M.yyyy. HH:mm", CultureInfo.InvariantCulture) };
                 cols.AddRange(v.Take(8));
@@ -323,7 +323,7 @@ public class PerfMeter : MonoBehaviour
                 cols.AddRange(v.Skip(8));
                 cols.Add($"{Screen.width}x{Screen.height}");
                 cols.Add(QualitySettings.names[QualitySettings.GetQualityLevel()]);
-                cols.Add(QualitySettings.vSyncCount);
+                cols.Add($"{QualitySettings.vSyncCount}, ograničenje {(Application.targetFrameRate > 0 ? Application.targetFrameRate.ToString() : "nema")}");
                 cols.Add(SystemInfo.graphicsDeviceName);
                 cols.Add(SystemInfo.processorType);
                 w.WriteLine(string.Join(";", cols.Select(c => (c ?? "").ToString().Replace(';', ',').TrimEnd(' ', ','))));
