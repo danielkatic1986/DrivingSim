@@ -26,6 +26,9 @@ Stanje: **faza 3 (istraživački scenariji) završena** – grana `faza3`.
 3. Glavni izbornik: **Vozi → odabir scenarija → Uvjeti vožnje (oznaka ispitanika, doba dana, vrijeme) → Kreni**.
    Oznaka ispitanika (npr. `P07`) može se zadati i argumentom `-ispitanik P07`; ne pamti se između pokretanja.
 4. FPS je ograničen na 60 (VSync isključen). Argument `-fps 0` uklanja ograničenje, `-fps N` ga mijenja.
+5. Automatski test vraćanja na cestu: argument `-testvracanje` (učita zahtjevni scenarij, provjeri
+   vraćanje tipkom R i nakon pada ispod ceste, rezultat u `SessionLogs/test_vracanje.txt`, pa se zatvori).
+   Ostavlja dnevnik vožnje i redak „prekinuto” u `mjerenja.csv`, pa ga ne pokretati usred službenog testiranja.
 
 ## Kontrole
 
