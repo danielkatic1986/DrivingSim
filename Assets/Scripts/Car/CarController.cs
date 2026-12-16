@@ -117,6 +117,21 @@ public class CarController : MonoBehaviour
     // Koliko je puta vozilo vraćeno na cestu (tipka R, prevrnut, zaglavio).
     public int ResetCount { get; private set; }
 
+    // Kako je auto zadnji put vraćen na cestu (za dnevnik i automatski test).
+    public string LastResetMode { get; private set; } = "";
+
+    // Vraćanje na cestu: najprije traka s 40 m bez prometa, pa s 8 m, do 60 m iza auta.
+    static readonly float[] ResetLaneSpacing = { 40f, 8f };
+    static readonly string[] ResetModeFree = { "slobodna traka 40 m", "slobodna traka 8 m" };
+    const string ResetModeAnyLane = "traka bez obzira na promet";
+    const string ResetModeSpawn = "spawn na početku rute";
+    const float ResetCarLength = 4.6f, ResetSearchBack = 60f, ResetSearchStep = 15f;
+
+    // Samo za automatski test vraćanja (-testvracanje): koliko prvih koraka traženja
+    // slobodne trake preskočiti, kao da su te trake zauzete (0 = normalno; 1 = nema
+    // 40 m slobodno; 2 = nigdje nema mjesta, npr. kolona iza sudara).
+    public static int TestBlockedResetPasses;
+
     // Zaključane kontrole (odbrojavanje na početku scenarija, kraj scenarija):
     // tipke se ignoriraju, a auto koči i volan se vraća u sredinu.
     public bool ControlsLocked { get; private set; }
@@ -295,10 +310,10 @@ public class CarController : MonoBehaviour
     {
         DriverInput.UpdateRumble();
 
-        // Sigurnosna mreža: ako auto ipak propadne ispod svijeta, vrati ga na spawn.
+        // Sigurnosna mreža: ako auto ipak propadne ispod svijeta, vrati ga na cestu.
         if (rb != null && !rb.isKinematic && transform.position.y < spawnPosition.y - 30f)
         {
-            Debug.LogWarning("CarController: auto je propao ispod ceste - reset na spawn.");
+            Debug.LogWarning("CarController: auto je propao ispod ceste - vraćanje na cestu.");
             ResetVehicle();
         }
 
@@ -578,8 +593,9 @@ public class CarController : MonoBehaviour
         return Mathf.Lerp(0.55f, 1f, Mathf.Clamp01(Mathf.Abs(forwardSpeed) / 15f));
     }
 
-    // Vraća auto na cestu (najbliža slobodna desna traka na istom mjestu rute, a ako
-    // to ne ide - na spawn) i briše svu brzinu.
+    // Vraća auto na cestu (najbliža slobodna traka na istom mjestu rute) i briše svu brzinu.
+    // Na spawn samo na samom početku rute: dalje se cesta iza auta briše, pa na spawnu
+    // više nema tla - auto bi padao i sigurnosna mreža bi ga vraćala na spawn u petlji.
     public void ResetVehicle()
     {
         if (rb == null) return;
@@ -587,8 +603,10 @@ public class CarController : MonoBehaviour
 
         rb.linearVelocity = Vector3.zero;
         rb.angularVelocity = Vector3.zero;
-        if (TryNearestLanePose(out Vector3 lanePos, out Quaternion laneRot)) Teleport(lanePos, laneRot);
+        if (TryNearestLanePose(out Vector3 lanePos, out Quaternion laneRot, out string mode)) Teleport(lanePos, laneRot);
         else Teleport(spawnPosition, spawnRotation);
+        LastResetMode = mode;
+        Debug.Log($"CarController: vraćanje na cestu ({mode}).");
 
         currentSteerAngle = 0f;
         if (frontLeft != null) frontLeft.steerAngle = 0f;
@@ -596,31 +614,60 @@ public class CarController : MonoBehaviour
         flippedTime = 0f;
     }
 
-    // Točka na sredini trake (vanjska, pa unutarnja) na mjestu auta ili malo iza,
-    // gdje nema prometa - za vraćanje na cestu (tipka R, prevrnut auto).
-    bool TryNearestLanePose(out Vector3 pos, out Quaternion rot)
+    // Točka na sredini trake (vanjska, pa unutarnja) na mjestu auta ili malo iza - za
+    // vraćanje na cestu (tipka R, prevrnut auto, propao ispod ceste). Redom:
+    //   1) traka bez prometa 40 m ispred i iza;
+    //   2) traka s barem 8 m razmaka (gust promet - npr. kolona iza sudara - često nigdje
+    //      nema 40 m, a vraćanje i dalje mora ostati na ovom dijelu ceste);
+    //   3) traka na mjestu auta bez obzira na promet (vanjska, pa unutarnja).
+    // Točka mora imati cestu (tlo) ispod sebe. Vraća false samo na početku rute ili bez
+    // generatora - tada spawn, koji tamo ima cestu.
+    bool TryNearestLanePose(out Vector3 pos, out Quaternion rot, out string mode)
     {
         pos = spawnPosition;
         rot = spawnRotation;
+        mode = ResetModeSpawn;
         var hw = highwayGenerator;
         if (hw == null || !hw.TryGetRoutePosition(transform.position, out float d, out _)) return false;
         if (d < hw.spawnPathIndex * hw.stepLength) return false;      // na početku rute - spawn
 
         var traffic = TrafficManager.Instance;
-        for (float back = 0f; back <= 60f; back += 15f)
+        for (int pass = 0; pass < ResetLaneSpacing.Length; pass++)
         {
-            for (int lane = 1; lane >= 0; lane--)
+            if (pass < TestBlockedResetPasses) continue;              // samo automatski test
+            for (float back = 0f; back <= ResetSearchBack; back += ResetSearchStep)
             {
-                float dd = d - back;
-                if (traffic != null && !traffic.LaneFree(lane, dd, 4.6f, 40f)) continue;
-                if (!hw.TryGetLanePointByDistance(dd, lane, out Vector3 p, out float heading)) continue;
-                float y = TryGetGroundHeight(p, out float g) ? g : p.y;
-                pos = new Vector3(p.x, y + RestHeight(), p.z);
-                rot = Quaternion.Euler(0f, heading * Mathf.Rad2Deg, 0f);
-                return true;
+                for (int lane = 1; lane >= 0; lane--)
+                {
+                    float dd = d - back;
+                    if (traffic != null && !traffic.LaneFree(lane, dd, ResetCarLength, ResetLaneSpacing[pass])) continue;
+                    if (!LanePose(hw, dd, lane, out pos, out rot)) continue;
+                    mode = ResetModeFree[pass];
+                    return true;
+                }
             }
         }
+
+        Debug.LogWarning("CarController: uz auto nema slobodne trake - vraćen u traku na istom mjestu, bez obzira na promet.");
+        for (int lane = 1; lane >= 0; lane--)
+        {
+            if (!LanePose(hw, d, lane, out pos, out rot)) continue;
+            mode = ResetModeAnyLane;
+            return true;
+        }
         return false;
+    }
+
+    // Točka u traci s tlom ispod; bez tla (komad ceste nije izgrađen) - false.
+    bool LanePose(HighwayGenerator hw, float distance, int lane, out Vector3 pos, out Quaternion rot)
+    {
+        pos = spawnPosition;
+        rot = spawnRotation;
+        if (!hw.TryGetLanePointByDistance(distance, lane, out Vector3 p, out float heading)) return false;
+        if (!TryGetGroundHeight(p, out float groundY)) return false;
+        pos = new Vector3(p.x, groundY + RestHeight(), p.z);
+        rot = Quaternion.Euler(0f, heading * Mathf.Rad2Deg, 0f);
+        return true;
     }
 
     // Premješta auto i Transform i Rigidbody - s uključenom interpolacijom samo

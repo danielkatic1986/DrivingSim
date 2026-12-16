@@ -1,0 +1,8 @@
+Test vraćanja na cestu - 15.12.2026. 23:13
+scenarij: Zahtjevna vožnja
+auto ~3 km od početka; cesta na početku rute (spawn) postoji: ne
+1) R, normalno: PROLAZ | način: slobodna traka 40 m | vraćanja 1 | pomak po ruti 0 m | bočno 2.7 m | tlo ispod da | pada ne | snimka test_vracanje_1.png
+2) R, nigdje 40 m slobodno: PROLAZ | način: slobodna traka 8 m | vraćanja 1 | pomak po ruti 0 m | bočno 6.2 m | tlo ispod da | pada ne | snimka test_vracanje_2.png
+3) R, nigdje nema mjesta: PROLAZ | način: traka bez obzira na promet | vraćanja 1 | pomak po ruti 0 m | bočno 6.2 m | tlo ispod da | pada ne | snimka test_vracanje_3.png
+4) pad ispod ceste, nigdje nema mjesta: PROLAZ | način: traka bez obzira na promet | vraćanja 1 | pomak po ruti 0 m | bočno 6.3 m | tlo ispod da | pada ne | snimka test_vracanje_4.png
+rezultat: PROLAZ (4/4)
