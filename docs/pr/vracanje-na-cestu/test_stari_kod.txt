@@ -1,0 +1,7 @@
+Test vraćanja na cestu - 15.12.2026. 23:07
+scenarij: Zahtjevna vožnja
+auto ~3 km od početka; cesta na početku rute (spawn) postoji: ne
+1) R, slobodne trake: PROLAZ | vraćanja 1 | pomak po ruti 1 m | bočno 2.7 m | tlo ispod da | najniža visina 0.4 m | snimka test_vracanje_1.png
+2) R, sve trake zauzete: PAD | vraćanja 2 | pomak po ruti -3002 m | bočno 6.3 m | tlo ispod ne | najniža visina -29.1 m | snimka test_vracanje_2.png
+3) pad ispod ceste, sve trake zauzete: PAD | vraćanja 2 | pomak po ruti 0 m | bočno 6.3 m | tlo ispod ne | najniža visina -29.0 m | snimka test_vracanje_3.png
+rezultat: PAD (2 od 3 nije prošlo)
