@@ -5,7 +5,7 @@ se proceduralno i beskonačno, a vožnja se odvija u unaprijed definiranim istra
 scenarijima s kritičnim događajima. Svaka vožnja zapisuje se u CSV dnevnik za kasniju analizu
 i usklađivanje sa snimkom vozača (DMM sustav).
 
-Stanje: **faza 3 (istraživački scenariji) završena** – grana `faza3`.
+Stanje: **faza 3 (istraživački scenariji) završena** – `main`, verzija `v1.0-faza3` (tag i GitHub Release s Linux buildom).
 
 ## Tehnologije
 
@@ -16,8 +16,18 @@ Stanje: **faza 3 (istraživački scenariji) završena** – grana `faza3`.
 | Ulaz | Unity Input System (tipkovnica, Xbox/PlayStation kontroler, generički joystick) |
 | UI | uGUI + TextMeshPro |
 | Platforma razvoja | Linux (Nobara) |
+| Grafički API (Standalone) | Linux/Windows: Vulkan (primarni) + OpenGL Core (rezerva); macOS: Metal |
 
 ## Pokretanje
+
+### Preuzeti build (bez Unityja)
+
+Linux build objavljen je u GitHub Releaseu **`v1.0-faza3`** (arhiva `DrivingSim-v1.0-faza3-linux.zip`,
+rezolucija 1920×1080). Raspakirajte i pokrenite `./DrivingSim.x86_64`. Build je napravljen s
+Unityjem 6000.3.5f2 i na Linuxu se pokreće na Vulkanu (ako Vulkan nije dostupan, prelazi na
+OpenGL Core). Mac build se dodaje u isti release kad bude potvrđen.
+
+### Iz Unityja
 
 1. Otvoriti mapu projekta u Unity Hubu (verzija 6000.3.5f2).
 2. Scene su `Assets/Scenes/MainMenu.unity` (indeks 0) i `Assets/Scenes/SampleScene.unity` (vožnja).
@@ -29,6 +39,22 @@ Stanje: **faza 3 (istraživački scenariji) završena** – grana `faza3`.
 5. Automatski test vraćanja na cestu: argument `-testvracanje` (učita zahtjevni scenarij, provjeri
    vraćanje tipkom R i nakon pada ispod ceste, rezultat u `SessionLogs/test_vracanje.txt`, pa se zatvori).
    Ostavlja dnevnik vožnje i redak „prekinuto” u `mjerenja.csv`, pa ga ne pokretati usred službenog testiranja.
+
+## Build
+
+Build se radi iz Unityja (6000.3.5f2) ili batch naredbom:
+
+```bash
+Unity -batchmode -nographics -quit -projectPath . \
+  -buildTarget StandaloneLinux64 -buildLinux64Player "$PWD/Build/Linux/DrivingSim.x86_64" \
+  -logFile "$PWD/Logs/build-linux.log"
+```
+
+(`Unity` je putanja do Unity Editora 6000.3.5f2, npr. `~/Unity/Hub/Editor/6000.3.5f2/Editor/Unity`.)
+
+Standalone grafički API-ji postavljeni su u `ProjectSettings/ProjectSettings.asset`
+(`Metal` + `Vulkan` + `OpenGL Core`): na Linuxu i Windowsima Unity odabire Vulkan, a na macOS-u
+Metal. Mapa `Build/` je u `.gitignore` – build se dijeli kroz GitHub Release, ne kroz git.
 
 ## Kontrole
 
@@ -160,7 +186,7 @@ Ocjena na kraju vožnje: 100 − 15 · sudari − 10 · vraćanja na cestu − 5
 |---|---|---|---|
 | 1 | do 31. 10. 2026. | vožnja iz prvog lica, kokpit, osnovna instrumentna ploča | gotovo |
 | 2 | 1.–30. 11. 2026. | stabilna fizika, promet, trake, zvuk, početak i kraj scenarija, retrovizori, znakovi, noć | gotovo (`main`) |
-| 3 | 1.–20. 12. 2026. | zahtjevni i monotoni scenarij, 4 vrste kritičnih događaja, dan/noć, magla, dnevnik, vrijeme reakcije, razine prometa, sudar i reset, trening, rezultat | gotovo (`faza3`) |
+| 3 | 1.–20. 12. 2026. | zahtjevni i monotoni scenarij, 4 vrste kritičnih događaja, dan/noć, magla, dnevnik, vrijeme reakcije, razine prometa, sudar i reset, trening, rezultat | gotovo (`main`, `v1.0-faza3`) |
 
 ### Poznata ograničenja i otvoreno
 
@@ -171,4 +197,4 @@ Ocjena na kraju vožnje: 100 − 15 · sudari − 10 · vraćanja na cestu − 5
   `Scripts/Testing/PerfMeter.cs` u `SessionLogs/mjerenja.csv` (F8 u izborniku = test 30 cesta).
 - Nema provjere preklapanja kuća u unutarnjem dijelu zavoja.
 - Distrakcija i kiša (poželjno) nisu napravljene.
-- Build koji radi bez Unityja još nije pripremljen.
+- Linux build je objavljen (`v1.0-faza3`); Mac build još nije priložen releaseu.
